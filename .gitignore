@@ -15,6 +15,7 @@ venv/
 ENV/
 env/
 
+.cursor/
 # IDE / Editor
 .vscode/
 .idea/
