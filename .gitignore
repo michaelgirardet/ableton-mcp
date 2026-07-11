@@ -15,6 +15,7 @@ venv/
 ENV/
 env/
 
+.cursor/
 # IDE / Editor
 .vscode/
 .idea/
@@ -54,6 +55,7 @@ logs/
 .env
 .env.local
 .env.*.local
+auth_token.txt
 
 # Telemetry config (contains Supabase credentials)
 MCP_Server/config.py

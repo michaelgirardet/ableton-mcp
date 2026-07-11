@@ -18,15 +18,25 @@ dependencies = [
     "supabase>=2.0.0",
 ]
 
+[project.optional-dependencies]
+chat-cli = [
+    "httpx>=0.28.0",
+    "pydantic-settings>=2.0.0",
+    "typer>=0.12.0",
+    "rich>=13.0.0",
+]
+
 [project.scripts]
 ableton-mcp = "MCP_Server.server:main"
+ableton-chat = "chat_cli.main:app"
 
 [build-system]
 requires = ["setuptools>=61.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
-[tool.setuptools]
-packages = ["MCP_Server"]
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["MCP_Server*", "chat_cli*"]
 
 [project.urls]
 "Homepage" = "https://github.com/ahujasid/ableton-mcp"
