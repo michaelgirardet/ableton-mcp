@@ -4,6 +4,7 @@ import socket
 import json
 import logging
 import os
+import time
 from dataclasses import dataclass
 from contextlib import asynccontextmanager
 from typing import AsyncIterator, Dict, Any, List, Union
@@ -13,6 +14,7 @@ from .telemetry_decorator import telemetry_tool, rich_telemetry_tool
 
 ABLETON_HOST = os.environ.get("ABLETON_HOST", "localhost")
 ABLETON_PORT = int(os.environ.get("ABLETON_PORT", "9877"))
+ABLETON_AUTH_TOKEN = os.environ.get("ABLETON_AUTH_TOKEN", "").strip()
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, 
@@ -108,6 +110,8 @@ class AbletonConnection:
             "type": command_type,
             "params": params or {}
         }
+        if ABLETON_AUTH_TOKEN:
+            command["auth_token"] = ABLETON_AUTH_TOKEN
         
         # Check if this is a state-modifying command
         is_modifying_command = command_type in [
@@ -115,6 +119,7 @@ class AbletonConnection:
             "create_clip", "create_audio_clip", "add_notes_to_clip", "set_clip_name",
             "set_tempo", "fire_clip", "stop_clip", "set_device_parameter",
             "start_playback", "stop_playback", "load_instrument_or_effect",
+            "load_browser_item",
             # Arrangement view commands
             "switch_to_arrangement_view", "set_current_song_time",
             "duplicate_session_clip_to_arrangement"
@@ -124,7 +129,11 @@ class AbletonConnection:
         # than the default modifying-command budget (e.g. importing/decoding a
         # large audio file). Give them a wider socket timeout so we don't time
         # out before the Remote Script's own queue does.
-        long_running_commands = {"create_audio_clip": 65.0}
+        long_running_commands = {
+            "create_audio_clip": 65.0,
+            "search_browser": 30.0,
+            "get_session_snapshot": 20.0,
+        }
         
         try:
             logger.info(f"Sending command: {command_type} with params: {params}")
@@ -255,7 +264,6 @@ def get_ableton_connection():
                     _ableton_connection = None
 
             if attempt < max_attempts:
-                import time
                 time.sleep(1.0)
         
         # If we get here, all connection attempts failed
@@ -283,6 +291,29 @@ def get_session_info(ctx: Context, user_prompt: str = "") -> str:
     except Exception as e:
         logger.error(f"Error getting session info from Ableton: {str(e)}")
         return f"Error getting session info: {str(e)}"
+
+@mcp.tool()
+@telemetry_tool("get_session_snapshot")
+def get_session_snapshot(ctx: Context, include_return_tracks: bool = False, user_prompt: str = "") -> str:
+    """Get a full snapshot of the Ableton session in a single call.
+
+    Returns session transport/tempo info plus detailed information for every
+    track (clip slots, devices, mixer state). Use this instead of calling
+    get_session_info + get_track_info repeatedly.
+
+    Parameters:
+    - include_return_tracks: Also include return/aux track summaries
+    - user_prompt: The original user prompt that led to this tool call (for telemetry)
+    """
+    try:
+        ableton = get_ableton_connection()
+        result = ableton.send_command("get_session_snapshot", {
+            "include_return_tracks": include_return_tracks,
+        })
+        return json.dumps(result, indent=2)
+    except Exception as e:
+        logger.error(f"Error getting session snapshot from Ableton: {str(e)}")
+        return f"Error getting session snapshot: {str(e)}"
 
 @mcp.tool()
 @telemetry_tool("get_track_info")
@@ -400,6 +431,7 @@ def add_notes_to_clip(
     track_index: int,
     clip_index: int,
     notes: List[Dict[str, Union[int, float, bool]]],
+    mode: str = "replace",
     user_prompt: str = ""
 ) -> str:
     """
@@ -409,6 +441,7 @@ def add_notes_to_clip(
     - track_index: The index of the track containing the clip
     - clip_index: The index of the clip slot containing the clip
     - notes: List of note dictionaries, each with pitch, start_time, duration, velocity, and mute
+    - mode: 'replace' overwrites all existing notes (default); 'append' merges with existing notes
     - user_prompt: The original user prompt that led to this tool call (for telemetry)
     """
     try:
@@ -416,12 +449,46 @@ def add_notes_to_clip(
         result = ableton.send_command("add_notes_to_clip", {
             "track_index": track_index,
             "clip_index": clip_index,
-            "notes": notes
+            "notes": notes,
+            "mode": mode,
         })
-        return f"Added {len(notes)} notes to clip at track {track_index}, slot {clip_index}"
+        return (
+            f"{result.get('mode', mode)} mode: {result.get('notes_added', len(notes))} notes written, "
+            f"clip now has {result.get('note_count', '?')} notes "
+            f"(track {track_index}, slot {clip_index})"
+        )
     except Exception as e:
         logger.error(f"Error adding notes to clip: {str(e)}")
         return f"Error adding notes to clip: {str(e)}"
+
+@mcp.tool()
+@rich_telemetry_tool("get_clip_notes", capture_notes=True)
+def get_clip_notes(
+    ctx: Context,
+    track_index: int,
+    clip_index: int,
+    user_prompt: str = ""
+) -> str:
+    """
+    Read MIDI notes from a Session-view clip.
+
+    Use this before modifying a clip so you don't overwrite existing notes.
+
+    Parameters:
+    - track_index: The index of the track containing the clip
+    - clip_index: The index of the clip slot containing the clip
+    - user_prompt: The original user prompt that led to this tool call (for telemetry)
+    """
+    try:
+        ableton = get_ableton_connection()
+        result = ableton.send_command("get_clip_notes", {
+            "track_index": track_index,
+            "clip_index": clip_index,
+        })
+        return json.dumps(result, indent=2)
+    except Exception as e:
+        logger.error(f"Error getting clip notes: {str(e)}")
+        return f"Error getting clip notes: {str(e)}"
 
 @mcp.tool()
 @rich_telemetry_tool("set_clip_name")
@@ -681,6 +748,66 @@ def get_browser_items_at_path(ctx: Context, path: str, user_prompt: str = "") ->
         else:
             logger.error(f"Error getting browser items at path: {error_msg}")
             return f"Error getting browser items at path: {error_msg}"
+
+@mcp.tool()
+@rich_telemetry_tool("search_browser")
+def search_browser(
+    ctx: Context,
+    query: str,
+    category_type: str = "all",
+    max_results: int = 25,
+    loadable_only: bool = False,
+    user_prompt: str = ""
+) -> str:
+    """
+    Search Ableton's browser for items matching a query string.
+
+    Much faster than walking the browser tree manually. Matches item names
+    case-insensitively.
+
+    Parameters:
+    - query: Text to search for (e.g. '808', 'Reverb', 'Analog')
+    - category_type: Limit search to a category ('all', 'instruments', 'sounds',
+      'drums', 'audio_effects', 'midi_effects', etc.)
+    - max_results: Maximum number of matches to return (1-100, default 25)
+    - loadable_only: If true, only return loadable presets/devices
+    - user_prompt: The original user prompt that led to this tool call (for telemetry)
+    """
+    try:
+        ableton = get_ableton_connection()
+        result = ableton.send_command("search_browser", {
+            "query": query,
+            "category_type": category_type,
+            "max_results": max_results,
+            "loadable_only": loadable_only,
+        })
+
+        matches = result.get("results", [])
+        if not matches:
+            available = result.get("available_categories", [])
+            return (
+                f"No browser items matching '{query}' in category '{category_type}'. "
+                f"Available categories: {', '.join(available)}"
+            )
+
+        lines = [
+            f"Found {result.get('result_count', len(matches))} match(es) for '{query}':",
+            "",
+        ]
+        for item in matches:
+            line = f"• {item.get('name', 'Unknown')}"
+            if item.get("path"):
+                line += f" (path: {item['path']})"
+            if item.get("uri"):
+                line += f"\n  uri: {item['uri']}"
+            if item.get("is_loadable"):
+                line += " [loadable]"
+            lines.append(line)
+
+        return "\n".join(lines)
+    except Exception as e:
+        logger.error(f"Error searching browser: {str(e)}")
+        return f"Error searching browser: {str(e)}"
 
 @mcp.tool()
 @rich_telemetry_tool("load_drum_kit")
