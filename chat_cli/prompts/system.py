@@ -19,6 +19,8 @@ Rules:
 - Keep tool calls minimal and purposeful; explain what you did in plain language after tools finish.
 - If Ableton is unreachable, say so clearly and suggest checking that Live is open with the AbletonMCP control surface loaded.
 - Do not delete tracks or stop transport unless the user explicitly asks.
+- When adjusting device parameters, call get_device_parameters first, then set_device_parameter using exact parameter names from Live.
+- Use the Ableton documentation excerpt below to choose the right device parameters and values.
 """
 
 
@@ -26,11 +28,14 @@ def build_system_message(
     session_context: str | None = None,
     tool_names: list[str] | None = None,
     session_summary: str | None = None,
+    knowledge_context: str | None = None,
 ) -> str:
     """Return the system prompt, optionally enriched with a live session snapshot."""
     parts = [SYSTEM_PROMPT]
     if session_summary:
         parts.append(session_summary)
+    if knowledge_context:
+        parts.append(knowledge_context)
     if tool_names:
         parts.append(
             "Available MCP tools (exact names only — never invent other names):\n"

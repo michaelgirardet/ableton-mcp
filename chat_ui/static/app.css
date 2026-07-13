@@ -323,6 +323,25 @@ button {
   line-height: calc(var(--leading-caption) / var(--text-caption));
 }
 
+.suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--element-gap);
+  margin-bottom: var(--spacing-14);
+}
+
+.suggestion-chip {
+  padding: 6px 10px;
+  background: var(--surface-fog);
+  font-size: var(--text-caption);
+  line-height: calc(var(--leading-caption) / var(--text-caption));
+}
+
+.suggestion-chip:hover {
+  background: var(--color-teal);
+  color: var(--color-paper);
+}
+
 .composer textarea {
   width: 100%;
   padding: var(--spacing-14);
@@ -351,6 +370,38 @@ button {
 }
 
 /* Session panel */
+.session-tracks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-10);
+  margin-bottom: var(--spacing-14);
+}
+
+.session-track {
+  padding: var(--spacing-10);
+  background: var(--surface-fog);
+  font-size: var(--text-caption);
+  line-height: calc(var(--leading-caption) / var(--text-caption));
+}
+
+.session-track-name {
+  font-weight: var(--font-weight-bold);
+  margin-bottom: 4px;
+}
+
+.session-device-list {
+  margin: 0;
+  padding-left: 1rem;
+}
+
+.session-device-list li {
+  margin-bottom: 2px;
+}
+
+.session-device-hint {
+  opacity: 0.75;
+}
+
 .session-preview {
   margin: 0;
   padding: var(--spacing-14);
