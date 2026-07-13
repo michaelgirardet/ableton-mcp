@@ -1,0 +1,25 @@
+{
+  "source": "knowledge/sources/ableton-live-12-manual.md",
+  "device_sections": [
+    "28.2 Auto Filter",
+    "28.9 Compressor",
+    "28.15 EQ Eight",
+    "28.21 Glue Compressor",
+    "28.11 Delay",
+    "28.14 Echo",
+    "28.23 Hybrid Reverb",
+    "28.32 Reverb",
+    "28.40 Utility",
+    "28.12 Drum Buss",
+    "28.34 Saturator",
+    "30.1 Analog",
+    "30.9 Operator",
+    "30.11 Simpler",
+    "30.13 Wavetable"
+  ],
+  "concept_sections": [
+    "3.3 The Browser",
+    "3.14 The Mixer",
+    "3.13 Scale Awareness"
+  ]
+}

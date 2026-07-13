@@ -14,10 +14,12 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from chat_cli.config import Settings
+from chat_cli.knowledge.retriever import format_track_devices_for_ui, list_suggestions
 from chat_cli.logging import setup_logging
 from chat_cli.mcp.client import AbletonMcpClient
 from chat_cli.orchestrator.events import AgentEvent
 from chat_cli.orchestrator.loop import AgentOrchestrator
+from chat_cli.orchestrator.session_summary import parse_session_snapshot
 from chat_cli.providers.base import ChatMessage
 
 logger = logging.getLogger(__name__)
@@ -113,9 +115,26 @@ async def api_session() -> dict[str, Any]:
     if snapshot.startswith("Error"):
         raise HTTPException(status_code=502, detail=snapshot)
     try:
-        return json.loads(snapshot)
+        data = json.loads(snapshot)
     except json.JSONDecodeError:
         return {"raw": snapshot}
+
+    data["tracks_detail"] = format_track_devices_for_ui(data)
+    return data
+
+
+@app.get("/api/suggestions")
+async def api_suggestions() -> dict[str, Any]:
+    mcp_client = state.mcp_client
+    snapshot = None
+    if mcp_client is not None:
+        try:
+            raw = await mcp_client.get_session_snapshot()
+            if not raw.startswith("Error"):
+                snapshot = parse_session_snapshot(raw)
+        except Exception as exc:
+            logger.warning("Could not load session for suggestions: %s", exc)
+    return {"suggestions": list_suggestions(snapshot)}
 
 
 @app.post("/api/chat")

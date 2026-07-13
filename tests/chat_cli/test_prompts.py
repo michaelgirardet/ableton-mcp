@@ -19,3 +19,9 @@ def test_build_system_message_with_tool_names() -> None:
     message = build_system_message(tool_names=["create_midi_track", "set_tempo"])
     assert "create_midi_track" in message
     assert "Available MCP tools" in message
+
+
+def test_build_system_message_with_knowledge_context() -> None:
+    message = build_system_message(knowledge_context="### EQ Eight\nCut lows with high-pass.")
+    assert "EQ Eight" in message
+    assert "get_device_parameters" in message

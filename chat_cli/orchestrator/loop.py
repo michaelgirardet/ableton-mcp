@@ -15,6 +15,7 @@ from chat_cli.mcp.tool_args import normalize_tool_arguments, resolve_tool_name
 from chat_cli.mcp.tools import mcp_tools_to_definitions
 from chat_cli.orchestrator.context import load_session_context
 from chat_cli.orchestrator.events import AgentEvent, AgentEventHandler
+from chat_cli.knowledge.retriever import retrieve_knowledge_context
 from chat_cli.orchestrator.session_summary import (
     build_session_summary,
     parse_session_snapshot,
@@ -63,6 +64,7 @@ class AgentOrchestrator:
         session_context = await load_session_context(self._mcp_client)
         snapshot = parse_session_snapshot(session_context)
         session_summary = build_session_summary(snapshot) if snapshot else None
+        knowledge_context = retrieve_knowledge_context(user_prompt, snapshot)
 
         fast_answer = try_fast_answer(user_prompt, snapshot)
         if fast_answer:
@@ -85,6 +87,7 @@ class AgentOrchestrator:
                     session_context,
                     tool_names,
                     session_summary,
+                    knowledge_context,
                 ),
             ),
         ]
