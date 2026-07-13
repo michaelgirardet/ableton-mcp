@@ -21,6 +21,25 @@ console = Console()
 logger = logging.getLogger(__name__)
 
 
+@app.command("ui")
+def ui_command(
+    host: str | None = typer.Option(None, "--host", help="Bind host (default: CHAT_UI_HOST)"),
+    port: int | None = typer.Option(None, "--port", help="Bind port (default: CHAT_UI_PORT)"),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Enable debug logging"),
+) -> None:
+    """Launch the local web chat UI."""
+    import uvicorn
+
+    setup_logging(verbose=verbose)
+    settings = Settings()
+    uvicorn.run(
+        "chat_ui.server:app",
+        host=host or settings.ui_host,
+        port=port or settings.ui_port,
+        reload=False,
+    )
+
+
 @app.command("chat")
 def chat_command(
     prompt: str = typer.Argument(..., help="User prompt sent to the LLM"),
@@ -44,7 +63,7 @@ def repl_command(
 
 async def _run_single_prompt(settings: Settings, prompt: str) -> None:
     async with AbletonMcpClient(settings) as mcp_client:
-        orchestrator = AgentOrchestrator(settings, mcp_client, console=console)
+        orchestrator = AgentOrchestrator(settings, mcp_client, console=Console())
         result = await orchestrator.run(prompt)
         _print_result(result.answer, result.tool_calls_executed, result.rounds)
 
@@ -59,7 +78,7 @@ async def _run_repl(settings: Settings) -> None:
         )
     )
     async with AbletonMcpClient(settings) as mcp_client:
-        orchestrator = AgentOrchestrator(settings, mcp_client, console=console)
+        orchestrator = AgentOrchestrator(settings, mcp_client, console=Console())
         while True:
             try:
                 prompt = console.input("[bold]> [/bold]").strip()

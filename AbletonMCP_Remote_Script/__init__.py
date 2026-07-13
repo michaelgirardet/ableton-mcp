@@ -270,6 +270,8 @@ class AbletonMCP(ControlSurface):
                                  "create_clip", "create_audio_clip", "add_notes_to_clip", "set_clip_name",
                                  "set_tempo", "fire_clip", "stop_clip",
                                  "start_playback", "stop_playback", "load_browser_item",
+                                 "set_track_volume", "set_track_pan", "set_track_mute", "set_track_solo",
+                                 "set_track_send", "set_device_parameter", "set_device_parameters",
                                  # Arrangement view – must run on the main thread
                                  "switch_to_arrangement_view", "set_current_song_time",
                                  "duplicate_session_clip_to_arrangement"]:
@@ -332,6 +334,51 @@ class AbletonMCP(ControlSurface):
                             track_index = params.get("track_index", 0)
                             item_uri = params.get("item_uri", "")
                             result = self._load_browser_item(track_index, item_uri)
+                        elif command_type == "set_track_volume":
+                            result = self._set_track_volume(
+                                params.get("track_index", 0),
+                                params.get("volume"),
+                                params.get("track_type", "track"),
+                            )
+                        elif command_type == "set_track_pan":
+                            result = self._set_track_pan(
+                                params.get("track_index", 0),
+                                params.get("panning"),
+                                params.get("track_type", "track"),
+                            )
+                        elif command_type == "set_track_mute":
+                            result = self._set_track_mute(
+                                params.get("track_index", 0),
+                                params.get("mute"),
+                                params.get("track_type", "track"),
+                            )
+                        elif command_type == "set_track_solo":
+                            result = self._set_track_solo(
+                                params.get("track_index", 0),
+                                params.get("solo"),
+                                params.get("track_type", "track"),
+                            )
+                        elif command_type == "set_track_send":
+                            result = self._set_track_send(
+                                params.get("track_index", 0),
+                                params.get("send_index", 0),
+                                params.get("value"),
+                            )
+                        elif command_type == "set_device_parameter":
+                            result = self._set_device_parameter(
+                                params.get("track_index", 0),
+                                params.get("device_index", 0),
+                                params.get("parameter"),
+                                params.get("value"),
+                                params.get("track_type", "track"),
+                            )
+                        elif command_type == "set_device_parameters":
+                            result = self._set_device_parameters(
+                                params.get("track_index", 0),
+                                params.get("device_index", 0),
+                                params.get("parameters", []),
+                                params.get("track_type", "track"),
+                            )
                         # ── Arrangement view commands ──────────────────────────────
                         elif command_type == "switch_to_arrangement_view":
                             result = self._switch_to_arrangement_view()
@@ -404,6 +451,12 @@ class AbletonMCP(ControlSurface):
                 track_index = params.get("track_index", 0)
                 clip_index = params.get("clip_index", 0)
                 response["result"] = self._get_clip_notes(track_index, clip_index)
+            elif command_type == "get_device_parameters":
+                response["result"] = self._get_device_parameters(
+                    params.get("track_index", 0),
+                    params.get("device_index", 0),
+                    params.get("track_type", "track"),
+                )
             # Read-only arrangement command – no main-thread scheduling required
             elif command_type == "get_arrangement_clips":
                 track_index = params.get("track_index", 0)
@@ -669,8 +722,9 @@ class AbletonMCP(ControlSurface):
         """Convert note dicts to Live's (pitch, start, duration, velocity, mute) tuples."""
         live_notes = []
         for note in notes:
+            pitch = note.get("pitch", note.get("note", 60))
             live_notes.append((
-                note.get("pitch", 60),
+                pitch,
                 note.get("start_time", 0.0),
                 note.get("duration", 0.25),
                 note.get("velocity", 100),
@@ -884,6 +938,215 @@ class AbletonMCP(ControlSurface):
         except Exception as e:
             self.log_message("Error stopping playback: " + str(e))
             raise
+
+    # ── Mixer / device parameter implementations ────────────────────────────────
+
+    def _resolve_track(self, track_index, track_type="track"):
+        """Resolve a track, return track, or master track by type."""
+        track_type = (track_type or "track").lower()
+        if track_type == "master":
+            track = self._song.master_track
+            return track, "Master"
+        if track_type == "return":
+            if track_index < 0 or track_index >= len(self._song.return_tracks):
+                raise IndexError("Return track index out of range")
+            track = self._song.return_tracks[track_index]
+            return track, track.name
+        if track_index < 0 or track_index >= len(self._song.tracks):
+            raise IndexError("Track index out of range")
+        track = self._song.tracks[track_index]
+        return track, track.name
+
+    def _get_track_device(self, track_index, device_index, track_type="track"):
+        track, track_name = self._resolve_track(track_index, track_type)
+        if device_index < 0 or device_index >= len(track.devices):
+            raise IndexError("Device index out of range on track '%s'" % track_name)
+        return track, track_name, track.devices[device_index]
+
+    def _serialize_parameter(self, parameter, index):
+        return {
+            "index": index,
+            "name": parameter.name,
+            "value": parameter.value,
+            "min": parameter.min,
+            "max": parameter.max,
+            "is_enabled": parameter.is_enabled,
+            "is_quantized": parameter.is_quantized,
+        }
+
+    def _find_device_parameter(self, device, parameter):
+        """Find a device parameter by index (int) or name (str, case-insensitive)."""
+        if parameter is None:
+            raise ValueError("Parameter name or index is required")
+
+        if isinstance(parameter, bool):
+            raise ValueError("Parameter must be a name or index, not a boolean")
+
+        if isinstance(parameter, int):
+            parameter_index = parameter
+        elif isinstance(parameter, float):
+            if parameter != int(parameter):
+                raise ValueError("Parameter index must be an integer")
+            parameter_index = int(parameter)
+        else:
+            text = str(parameter).strip()
+            if text.isdigit() or (text.startswith("-") and text[1:].isdigit()):
+                parameter_index = int(text)
+            else:
+                lowered = text.lower()
+                for idx, param in enumerate(device.parameters):
+                    if param.name.lower() == lowered:
+                        return param, idx
+                available = [p.name for p in device.parameters[:20]]
+                suffix = ""
+                if len(device.parameters) > 20:
+                    suffix = " (showing first 20)"
+                raise ValueError(
+                    "Parameter '%s' not found on device '%s'. Available%s: %s"
+                    % (text, device.name, suffix, ", ".join(available))
+                )
+
+        if parameter_index < 0 or parameter_index >= len(device.parameters):
+            raise IndexError(
+                "Parameter index %d out of range (device has %d parameters)"
+                % (parameter_index, len(device.parameters))
+            )
+        return device.parameters[parameter_index], parameter_index
+
+    def _set_track_volume(self, track_index, volume, track_type="track"):
+        if volume is None:
+            raise ValueError("Volume value is required")
+        track, track_name = self._resolve_track(track_index, track_type)
+        volume_value = float(volume)
+        track.mixer_device.volume.value = volume_value
+        return {
+            "track_type": track_type,
+            "track_index": track_index,
+            "track_name": track_name,
+            "volume": track.mixer_device.volume.value,
+        }
+
+    def _set_track_pan(self, track_index, panning, track_type="track"):
+        if panning is None:
+            raise ValueError("Panning value is required")
+        track, track_name = self._resolve_track(track_index, track_type)
+        pan_value = float(panning)
+        track.mixer_device.panning.value = pan_value
+        return {
+            "track_type": track_type,
+            "track_index": track_index,
+            "track_name": track_name,
+            "panning": track.mixer_device.panning.value,
+        }
+
+    def _set_track_mute(self, track_index, mute, track_type="track"):
+        if mute is None:
+            raise ValueError("Mute value is required")
+        track, track_name = self._resolve_track(track_index, track_type)
+        track.mute = bool(mute)
+        return {
+            "track_type": track_type,
+            "track_index": track_index,
+            "track_name": track_name,
+            "mute": track.mute,
+        }
+
+    def _set_track_solo(self, track_index, solo, track_type="track"):
+        if solo is None:
+            raise ValueError("Solo value is required")
+        track, track_name = self._resolve_track(track_index, track_type)
+        track.solo = bool(solo)
+        return {
+            "track_type": track_type,
+            "track_index": track_index,
+            "track_name": track_name,
+            "solo": track.solo,
+        }
+
+    def _set_track_send(self, track_index, send_index, value):
+        if value is None:
+            raise ValueError("Send value is required")
+        track, track_name = self._resolve_track(track_index, "track")
+        sends = track.mixer_device.sends
+        if send_index < 0 or send_index >= len(sends):
+            raise IndexError("Send index out of range")
+        sends[send_index].value = float(value)
+        return {
+            "track_index": track_index,
+            "track_name": track_name,
+            "send_index": send_index,
+            "value": sends[send_index].value,
+        }
+
+    def _get_device_parameters(self, track_index, device_index, track_type="track"):
+        track, track_name, device = self._get_track_device(
+            track_index, device_index, track_type
+        )
+        parameters = [
+            self._serialize_parameter(param, idx)
+            for idx, param in enumerate(device.parameters)
+        ]
+        return {
+            "track_type": track_type,
+            "track_index": track_index,
+            "track_name": track_name,
+            "device_index": device_index,
+            "device_name": device.name,
+            "device_class": device.class_name,
+            "parameter_count": len(parameters),
+            "parameters": parameters,
+        }
+
+    def _set_device_parameter(self, track_index, device_index, parameter, value, track_type="track"):
+        if value is None:
+            raise ValueError("Parameter value is required")
+        track, track_name, device = self._get_track_device(
+            track_index, device_index, track_type
+        )
+        param, param_index = self._find_device_parameter(device, parameter)
+        param.value = float(value)
+        return {
+            "track_type": track_type,
+            "track_index": track_index,
+            "track_name": track_name,
+            "device_index": device_index,
+            "device_name": device.name,
+            "parameter_index": param_index,
+            "parameter_name": param.name,
+            "value": param.value,
+        }
+
+    def _set_device_parameters(self, track_index, device_index, parameters, track_type="track"):
+        if not parameters:
+            raise ValueError("At least one parameter update is required")
+        track, track_name, device = self._get_track_device(
+            track_index, device_index, track_type
+        )
+        updated = []
+        for entry in parameters:
+            if not isinstance(entry, dict):
+                raise ValueError("Each parameter update must be an object")
+            parameter_ref = entry.get("parameter", entry.get("name", entry.get("index")))
+            if parameter_ref is None:
+                raise ValueError("Each parameter update needs 'parameter', 'name', or 'index'")
+            if entry.get("value") is None:
+                raise ValueError("Each parameter update needs a 'value'")
+            param, param_index = self._find_device_parameter(device, parameter_ref)
+            param.value = float(entry["value"])
+            updated.append({
+                "parameter_index": param_index,
+                "parameter_name": param.name,
+                "value": param.value,
+            })
+        return {
+            "track_type": track_type,
+            "track_index": track_index,
+            "track_name": track_name,
+            "device_index": device_index,
+            "device_name": device.name,
+            "updated_count": len(updated),
+            "updated": updated,
+        }
     
     # ── Arrangement view implementations ──────────────────────────────────────
 

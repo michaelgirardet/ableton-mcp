@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ableton Chat</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Jost:ital,wght@0,400;0,700;1,400&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/static/app.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-start">
+        <div class="logo-glyph" aria-hidden="true">
+          <span></span><span></span><span></span><span></span><span></span>
+        </div>
+        <nav class="topbar-nav" aria-label="Navigation principale">
+          <span class="nav-item nav-item-active">Chat</span>
+          <span class="nav-item">Live</span>
+          <span class="nav-item">MCP</span>
+        </nav>
+      </div>
+      <div class="topbar-end">
+        <span class="status" id="status-bar">Connexion…</span>
+        <button type="button" id="refresh-session-btn" class="text-link">
+          Actualiser session >
+        </button>
+      </div>
+    </header>
+
+    <section class="hero">
+      <p class="hero-kicker">Ableton MCP</p>
+      <h1 class="hero-title">Contrôlez Live<br />en langage naturel</h1>
+      <p class="hero-lead">
+        Décrivez une action — pistes, clips, mix — l’assistant exécute les outils MCP.
+      </p>
+    </section>
+
+    <main class="page">
+      <section class="section chat-section">
+        <div class="section-header">
+          <h2 class="section-title">Assistant</h2>
+          <div class="section-actions">
+            <button type="button" id="clear-btn" class="text-link">Effacer ></button>
+          </div>
+        </div>
+
+        <div id="messages" class="messages" aria-live="polite"></div>
+
+        <form id="chat-form" class="composer">
+          <label class="composer-label" for="prompt-input">Votre message</label>
+          <textarea
+            id="prompt-input"
+            rows="3"
+            placeholder="Ex. : Quel est le tempo ? Crée 4 accords pop sur le piano…"
+            required
+          ></textarea>
+          <div class="composer-actions">
+            <span id="busy-label" class="busy-label" hidden>En cours…</span>
+            <button type="submit" id="send-btn" class="text-link text-link-strong">
+              Envoyer >
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <aside class="section side-section">
+        <div class="section-header">
+          <h2 class="section-title">Session</h2>
+        </div>
+        <div id="session-tags" class="tag-row"></div>
+        <pre id="session-preview" class="session-preview">Chargement…</pre>
+
+        <div class="section-header section-header-spaced">
+          <h2 class="section-title">Outils</h2>
+        </div>
+        <ul id="tool-log" class="tool-log"></ul>
+      </aside>
+    </main>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>

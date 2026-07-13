@@ -7,6 +7,10 @@ from typing import Any
 
 import httpx
 
+from chat_cli.mcp.tool_args import (
+    extract_tool_calls_from_content,
+    normalize_tool_arguments,
+)
 from chat_cli.providers.base import (
     ChatMessage,
     ChatResponse,
@@ -46,17 +50,41 @@ class OllamaProvider(LLMProvider):
 
         async with httpx.AsyncClient(timeout=self._timeout) as client:
             response = await client.post(f"{self._base_url}/api/chat", json=payload)
-            response.raise_for_status()
+            if response.is_error:
+                detail = _extract_ollama_error(response)
+                logger.error("Ollama /api/chat failed: %s", detail)
+                raise httpx.HTTPStatusError(
+                    detail,
+                    request=response.request,
+                    response=response,
+                )
             data = response.json()
 
         message_data = data.get("message", {})
+        content = message_data.get("content", "") or ""
         tool_calls = _parse_tool_calls(message_data.get("tool_calls", []))
+        if not tool_calls and content:
+            tool_calls = _parse_tool_calls_from_content(content)
         assistant = ChatMessage(
             role="assistant",
-            content=message_data.get("content", "") or "",
+            content=content,
             tool_calls=tool_calls,
         )
         return ChatResponse(message=assistant, raw=data)
+
+
+def _extract_ollama_error(response: httpx.Response) -> str:
+    """Return a human-readable error from an Ollama HTTP error response."""
+    try:
+        body = response.json()
+        if isinstance(body, dict) and body.get("error"):
+            return f"Ollama error ({response.status_code}): {body['error']}"
+    except (json.JSONDecodeError, ValueError):
+        pass
+    return (
+        f"Ollama request failed ({response.status_code}): "
+        f"{response.text[:500] or response.reason_phrase}"
+    )
 
 
 def _serialize_tool(tool: ToolDefinition) -> dict[str, Any]:
@@ -101,7 +129,25 @@ def _parse_tool_calls(raw_calls: list[dict[str, Any]]) -> list[ToolCall]:
         if not name:
             logger.warning("Skipping tool call without name: %s", call)
             continue
+        arguments = normalize_tool_arguments(name, arguments)
         parsed.append(ToolCall(id=call_id, name=name, arguments=arguments))
+    return parsed
+
+
+def _parse_tool_calls_from_content(content: str) -> list[ToolCall]:
+    parsed: list[ToolCall] = []
+    for index, call in enumerate(extract_tool_calls_from_content(content)):
+        name = call["name"]
+        arguments = normalize_tool_arguments(name, call["arguments"])
+        parsed.append(
+            ToolCall(
+                id=f"content_{index}_{uuid.uuid4().hex[:8]}",
+                name=name,
+                arguments=arguments,
+            )
+        )
+    if parsed:
+        logger.info("Recovered %d tool call(s) from assistant text content", len(parsed))
     return parsed
 
 
