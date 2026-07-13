@@ -197,16 +197,36 @@ Idéal pour tester en local avec un LLM sur votre machine.
 # Ableton ouvert + Control Surface AbletonMCP actif
 ableton-chat chat "Mets le tempo à 128 BPM"
 
-# Mode interactif
+# Mode interactif terminal
 ableton-chat repl
+
+# Interface web locale (Phase 3)
+pip install -e ".[chat-ui]"
+ableton-chat ui
+# puis ouvrir http://127.0.0.1:8765
 ```
 
-Variables utiles :
+Variables utiles (session shell — perdues à la fermeture du terminal) :
 
 ```bash
 export OLLAMA_MODEL=llama3.1
 export OLLAMA_BASE_URL=http://localhost:11434
 export ABLETON_MCP_DISABLE_TELEMETRY=true
+```
+
+**Recommandé : fichier `.env`** à la racine du projet (lu automatiquement par `ableton-chat`) :
+
+```bash
+cp .env.example .env
+# puis éditez .env selon votre setup (Ollama local, tunnel SSH, etc.)
+```
+
+Exemple `.env` pour Ollama distant via tunnel SSH :
+
+```bash
+OLLAMA_BASE_URL=http://localhost:11434
+OLLAMA_MODEL=qwen3-coder:30b-a3b-q4_K_M
+ABLETON_MCP_DISABLE_TELEMETRY=true
 ```
 
 ---
@@ -218,6 +238,7 @@ export ABLETON_MCP_DISABLE_TELEMETRY=true
 - Lecture de session : `get_session_info`, `get_session_snapshot`, `get_track_info`
 - Pistes et clips : création MIDI, ajout de notes, lecture/arrêt de clips
 - Browser : `search_browser`, `get_browser_tree`, chargement d'instruments/effets
+- Mixage : volume, pan, mute, solo, sends ; lecture/réglage des paramètres de devices (EQ, compresseur, Utility…)
 - Arrangement : duplication Session → Arrangement, déplacement du playhead
 - Transport : lecture, stop, tempo
 
@@ -228,6 +249,7 @@ export ABLETON_MCP_DISABLE_TELEMETRY=true
 | `get_session_snapshot` | Toute la session en un seul appel (moins de latence pour l'IA) |
 | `search_browser` | Recherche par nom dans la bibliothèque Ableton |
 | `get_clip_notes` | Lire les notes MIDI existantes avant modification |
+| Outils mixage / effets | Volume, pan, mute, solo, sends ; `get_device_parameters`, `set_device_parameter(s)` |
 | Notes `append` | `add_notes_to_clip` avec `mode="append"` pour ne pas écraser le MIDI |
 | Sécurité socket | Écoute sur `127.0.0.1` par défaut (plus d'exposition réseau large) |
 | Auth optionnelle | Token partagé via `ABLETON_AUTH_TOKEN` ou `auth_token.txt` |
@@ -242,6 +264,8 @@ export ABLETON_MCP_DISABLE_TELEMETRY=true
 - « Crée un clip de 4 mesures avec une progression jazz en Do mineur »
 - « Passe le tempo à 124 BPM et lance la lecture »
 - « Cherche "808" dans le browser et charge le premier kit trouvé »
+- « Baisse le volume de la basse à 0.6 et mets la piste drums en solo »
+- « Charge un EQ Eight sur la piste 1 et coupe les basses en dessous de 80 Hz »
 - « Duplique le clip de la piste 1 vers l'arrangement à la mesure 17 »
 
 ---

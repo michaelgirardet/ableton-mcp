@@ -5,12 +5,15 @@ from pathlib import Path
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+_ENV_FILE = _PROJECT_ROOT / ".env"
+
 
 class Settings(BaseSettings):
     """Environment-driven configuration for the chat CLI."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=_ENV_FILE,
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -30,10 +33,17 @@ class Settings(BaseSettings):
     include_return_tracks: bool = Field(default=False, alias="INCLUDE_RETURN_TRACKS")
     request_timeout_seconds: float = Field(default=120.0, alias="REQUEST_TIMEOUT_SECONDS")
 
+    ui_host: str = Field(default="127.0.0.1", alias="CHAT_UI_HOST")
+    ui_port: int = Field(default=8765, alias="CHAT_UI_PORT")
+
+    # "essential" sends fewer MCP tools to local LLMs (more reliable tool calling).
+    # Use "full" to expose every MCP tool.
+    ollama_tool_set: str = Field(default="essential", alias="OLLAMA_TOOL_SET")
+
     @property
     def project_root(self) -> Path:
         """Repository root (parent of the chat_cli package)."""
-        return Path(__file__).resolve().parent.parent
+        return _PROJECT_ROOT
 
     def resolved_mcp_command(self) -> str:
         """Python executable used to spawn the MCP server subprocess."""
