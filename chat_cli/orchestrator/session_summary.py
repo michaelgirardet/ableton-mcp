@@ -35,7 +35,12 @@ def build_session_summary(snapshot: dict[str, Any]) -> str:
                 continue
             index = track.get("index", "?")
             name = track.get("name", "Sans nom")
-            lines.append(f"  • [{index}] {name}")
+            devices = track.get("devices")
+            device_names = _format_device_names(devices)
+            if device_names:
+                lines.append(f"  • [{index}] {name} — {device_names}")
+            else:
+                lines.append(f"  • [{index}] {name}")
 
     lines.append(
         "- Pour le tempo exact: utiliser get_session_info ou lire la ligne "
@@ -80,6 +85,21 @@ def try_fast_answer(user_prompt: str, snapshot: dict[str, Any] | None) -> str | 
         )
 
     return None
+
+
+def _format_device_names(devices: Any) -> str:
+    if not isinstance(devices, list) or not devices:
+        return ""
+    labels: list[str] = []
+    for device in devices[:4]:
+        if not isinstance(device, dict):
+            continue
+        label = device.get("name") or device.get("class_name")
+        if label:
+            labels.append(str(label))
+    if len(devices) > 4:
+        labels.append(f"+{len(devices) - 4}")
+    return ", ".join(labels)
 
 
 def _looks_like_write_request(text: str) -> bool:

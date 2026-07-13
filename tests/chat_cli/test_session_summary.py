@@ -21,6 +21,23 @@ def test_build_session_summary_includes_tempo() -> None:
     assert "[0] Piano" in summary
 
 
+def test_build_session_summary_includes_devices() -> None:
+    summary = build_session_summary(
+        {
+            "tempo": 120.0,
+            "track_count": 1,
+            "tracks": [
+                {
+                    "index": 0,
+                    "name": "Bass",
+                    "devices": [{"name": "EQ Eight", "class_name": "Eq8"}],
+                }
+            ],
+        }
+    )
+    assert "EQ Eight" in summary
+
+
 def test_try_fast_answer_tempo() -> None:
     answer = try_fast_answer(
         "Quel est le tempo actuel de la session ?",

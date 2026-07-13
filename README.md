@@ -254,6 +254,19 @@ ABLETON_MCP_DISABLE_TELEMETRY=true
 | Sécurité socket | Écoute sur `127.0.0.1` par défaut (plus d'exposition réseau large) |
 | Auth optionnelle | Token partagé via `ABLETON_AUTH_TOKEN` ou `auth_token.txt` |
 | `ableton-chat` | CLI Ollama + boucle agent MCP (Phase 2 du projet) |
+| Base de connaissances | Manuel Live 12 indexé (`knowledge/`) injecté dans le contexte agent + UI |
+
+### Base de connaissances Ableton
+
+Le dossier `knowledge/` contient des extraits du manuel Live 12 (devices, concepts, recettes).
+L'agent les injecte automatiquement selon les devices de la session et les mots-clés du prompt.
+L'UI web affiche les devices par piste et des suggestions de prompts.
+
+Pour régénérer les extraits après mise à jour du manuel :
+
+```bash
+python scripts/extract_knowledge.py
+```
 
 ---
 

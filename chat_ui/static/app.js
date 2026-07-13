@@ -1,7 +1,9 @@
 const messagesEl = document.getElementById("messages");
 const toolLogEl = document.getElementById("tool-log");
 const sessionPreviewEl = document.getElementById("session-preview");
+const sessionTracksEl = document.getElementById("session-tracks");
 const sessionTagsEl = document.getElementById("session-tags");
+const suggestionsEl = document.getElementById("suggestions");
 const statusBarEl = document.getElementById("status-bar");
 const chatForm = document.getElementById("chat-form");
 const promptInput = document.getElementById("prompt-input");
@@ -79,24 +81,93 @@ function renderSessionTags(session) {
   );
 }
 
-function formatSessionSummary(session) {
-  const lines = [];
-
-  if (Array.isArray(session.tracks) && session.tracks.length > 0) {
-    lines.push("Pistes:");
-    for (const track of session.tracks.slice(0, 10)) {
-      lines.push(`[${track.index}] ${track.name}`);
-    }
-  } else {
-    lines.push("Aucune piste détectée.");
+function renderSessionTracks(tracksDetail) {
+  sessionTracksEl.replaceChildren();
+  if (!Array.isArray(tracksDetail) || tracksDetail.length === 0) {
+    return;
   }
 
+  for (const track of tracksDetail.slice(0, 8)) {
+    const card = document.createElement("div");
+    card.className = "session-track";
+
+    const title = document.createElement("div");
+    title.className = "session-track-name";
+    title.textContent = `[${track.index}] ${track.name}`;
+    card.append(title);
+
+    const devices = track.devices || [];
+    if (devices.length > 0) {
+      const list = document.createElement("ul");
+      list.className = "session-device-list";
+      for (const device of devices.slice(0, 5)) {
+        const item = document.createElement("li");
+        item.textContent = device.name || device.class_name || "Device";
+        if (device.hint) {
+          const hint = document.createElement("span");
+          hint.className = "session-device-hint";
+          hint.textContent = ` · ${device.hint}`;
+          item.append(hint);
+        }
+        list.append(item);
+      }
+      card.append(list);
+    } else {
+      const empty = document.createElement("p");
+      empty.textContent = "Aucun device";
+      card.append(empty);
+    }
+
+    sessionTracksEl.append(card);
+  }
+}
+
+function formatSessionSummary(session) {
+  const lines = [
+    `Tempo: ${session.tempo} BPM`,
+    `Signature: ${session.signature_numerator}/${session.signature_denominator}`,
+    `Lecture: ${session.is_playing ? "oui" : "non"}`,
+  ];
   return lines.join("\n");
+}
+
+function renderSuggestions(suggestions) {
+  suggestionsEl.replaceChildren();
+  if (!Array.isArray(suggestions) || suggestions.length === 0) {
+    return;
+  }
+
+  for (const item of suggestions) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "suggestion-chip";
+    button.textContent = item.label;
+    button.title = item.prompt;
+    button.addEventListener("click", () => {
+      promptInput.value = item.prompt;
+      promptInput.focus();
+    });
+    suggestionsEl.append(button);
+  }
+}
+
+async function loadSuggestions() {
+  try {
+    const response = await fetch("/api/suggestions");
+    if (!response.ok) {
+      return;
+    }
+    const data = await response.json();
+    renderSuggestions(data.suggestions);
+  } catch (_error) {
+    // Suggestions are optional UI sugar.
+  }
 }
 
 async function loadSession() {
   sessionPreviewEl.textContent = "Chargement…";
   sessionTagsEl.replaceChildren();
+  sessionTracksEl.replaceChildren();
   try {
     const response = await fetch("/api/session");
     if (!response.ok) {
@@ -105,7 +176,9 @@ async function loadSession() {
     }
     const session = await response.json();
     renderSessionTags(session);
+    renderSessionTracks(session.tracks_detail);
     sessionPreviewEl.textContent = formatSessionSummary(session);
+    await loadSuggestions();
   } catch (error) {
     sessionPreviewEl.textContent = String(error.message || error);
   }
