@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from contextlib import asynccontextmanager
 from typing import AsyncIterator, Dict, Any, List, Union
 
+from .arg_coercion import coerce_notes_argument
 from .telemetry import record_startup
 from .telemetry_decorator import telemetry_tool, rich_telemetry_tool
 
@@ -117,7 +118,8 @@ class AbletonConnection:
         is_modifying_command = command_type in [
             "create_midi_track", "create_audio_track", "set_track_name",
             "create_clip", "create_audio_clip", "add_notes_to_clip", "set_clip_name",
-            "set_tempo", "fire_clip", "stop_clip", "set_device_parameter",
+            "set_tempo", "fire_clip", "stop_clip", "set_device_parameter", "set_device_parameters",
+            "set_track_volume", "set_track_pan", "set_track_mute", "set_track_solo", "set_track_send",
             "start_playback", "stop_playback", "load_instrument_or_effect",
             "load_browser_item",
             # Arrangement view commands
@@ -279,7 +281,9 @@ def get_ableton_connection():
 @mcp.tool()
 @telemetry_tool("get_session_info")
 def get_session_info(ctx: Context, user_prompt: str = "") -> str:
-    """Get detailed information about the current Ableton session
+    """Get Ableton session transport and mixer overview, including tempo (BPM).
+
+    Returns JSON with tempo, time signature, track_count, is_playing, and master volume.
 
     Parameters:
     - user_prompt: The original user prompt that led to this tool call (for telemetry)
@@ -430,7 +434,7 @@ def add_notes_to_clip(
     ctx: Context,
     track_index: int,
     clip_index: int,
-    notes: List[Dict[str, Union[int, float, bool]]],
+    notes: Union[str, List[Dict[str, Union[int, float, bool]]]],
     mode: str = "replace",
     user_prompt: str = ""
 ) -> str:
@@ -440,20 +444,22 @@ def add_notes_to_clip(
     Parameters:
     - track_index: The index of the track containing the clip
     - clip_index: The index of the clip slot containing the clip
-    - notes: List of note dictionaries, each with pitch, start_time, duration, velocity, and mute
+    - notes: List of note dictionaries (pitch, start_time, duration, velocity, mute).
+      A JSON/Python string is also accepted for compatibility with local LLMs.
     - mode: 'replace' overwrites all existing notes (default); 'append' merges with existing notes
     - user_prompt: The original user prompt that led to this tool call (for telemetry)
     """
     try:
+        coerced_notes = coerce_notes_argument(notes)
         ableton = get_ableton_connection()
         result = ableton.send_command("add_notes_to_clip", {
             "track_index": track_index,
             "clip_index": clip_index,
-            "notes": notes,
+            "notes": coerced_notes,
             "mode": mode,
         })
         return (
-            f"{result.get('mode', mode)} mode: {result.get('notes_added', len(notes))} notes written, "
+            f"{result.get('mode', mode)} mode: {result.get('notes_added', len(coerced_notes))} notes written, "
             f"clip now has {result.get('note_count', '?')} notes "
             f"(track {track_index}, slot {clip_index})"
         )
@@ -859,6 +865,298 @@ def load_drum_kit(ctx: Context, track_index: int, rack_uri: str, kit_path: str, 
     except Exception as e:
         logger.error(f"Error loading drum kit: {str(e)}")
         return f"Error loading drum kit: {str(e)}"
+
+# ── Mixer / device tools ─────────────────────────────────────────────────────
+
+@mcp.tool()
+@rich_telemetry_tool("set_track_volume")
+def set_track_volume(
+    ctx: Context,
+    track_index: int,
+    volume: float,
+    track_type: str = "track",
+    user_prompt: str = ""
+) -> str:
+    """
+    Set the volume of a track, return track, or the master track.
+
+    Volume uses Ableton's normalized 0.0–1.0 range (≈0.85 is unity / 0 dB).
+
+    Parameters:
+    - track_index: Index of the track (ignored when track_type is 'master')
+    - volume: Target volume (0.0 = silence, ~0.85 = 0 dB)
+    - track_type: 'track' (default), 'return', or 'master'
+    - user_prompt: The original user prompt that led to this tool call (for telemetry)
+    """
+    try:
+        ableton = get_ableton_connection()
+        result = ableton.send_command("set_track_volume", {
+            "track_index": track_index,
+            "volume": volume,
+            "track_type": track_type,
+        })
+        return (
+            f"Set volume of '{result.get('track_name')}' to "
+            f"{result.get('volume', volume):.4f}"
+        )
+    except Exception as e:
+        logger.error(f"Error setting track volume: {str(e)}")
+        return f"Error setting track volume: {str(e)}"
+
+
+@mcp.tool()
+@rich_telemetry_tool("set_track_pan")
+def set_track_pan(
+    ctx: Context,
+    track_index: int,
+    panning: float,
+    track_type: str = "track",
+    user_prompt: str = ""
+) -> str:
+    """
+    Set the panning of a track, return track, or the master track.
+
+    Parameters:
+    - track_index: Index of the track (ignored when track_type is 'master')
+    - panning: Pan value from -1.0 (full left) to 1.0 (full right)
+    - track_type: 'track' (default), 'return', or 'master'
+    - user_prompt: The original user prompt that led to this tool call (for telemetry)
+    """
+    try:
+        ableton = get_ableton_connection()
+        result = ableton.send_command("set_track_pan", {
+            "track_index": track_index,
+            "panning": panning,
+            "track_type": track_type,
+        })
+        return (
+            f"Set pan of '{result.get('track_name')}' to "
+            f"{result.get('panning', panning):.4f}"
+        )
+    except Exception as e:
+        logger.error(f"Error setting track pan: {str(e)}")
+        return f"Error setting track pan: {str(e)}"
+
+
+@mcp.tool()
+@rich_telemetry_tool("set_track_mute")
+def set_track_mute(
+    ctx: Context,
+    track_index: int,
+    mute: bool,
+    track_type: str = "track",
+    user_prompt: str = ""
+) -> str:
+    """
+    Mute or unmute a track, return track, or the master track.
+
+    Parameters:
+    - track_index: Index of the track (ignored when track_type is 'master')
+    - mute: True to mute, False to unmute
+    - track_type: 'track' (default), 'return', or 'master'
+    - user_prompt: The original user prompt that led to this tool call (for telemetry)
+    """
+    try:
+        ableton = get_ableton_connection()
+        result = ableton.send_command("set_track_mute", {
+            "track_index": track_index,
+            "mute": mute,
+            "track_type": track_type,
+        })
+        state = "muted" if result.get("mute", mute) else "unmuted"
+        return f"Track '{result.get('track_name')}' is now {state}"
+    except Exception as e:
+        logger.error(f"Error setting track mute: {str(e)}")
+        return f"Error setting track mute: {str(e)}"
+
+
+@mcp.tool()
+@rich_telemetry_tool("set_track_solo")
+def set_track_solo(
+    ctx: Context,
+    track_index: int,
+    solo: bool,
+    track_type: str = "track",
+    user_prompt: str = ""
+) -> str:
+    """
+    Solo or unsolo a track or return track.
+
+    Parameters:
+    - track_index: Index of the track
+    - solo: True to solo, False to unsolo
+    - track_type: 'track' (default) or 'return'
+    - user_prompt: The original user prompt that led to this tool call (for telemetry)
+    """
+    try:
+        ableton = get_ableton_connection()
+        result = ableton.send_command("set_track_solo", {
+            "track_index": track_index,
+            "solo": solo,
+            "track_type": track_type,
+        })
+        state = "soloed" if result.get("solo", solo) else "unsoloed"
+        return f"Track '{result.get('track_name')}' is now {state}"
+    except Exception as e:
+        logger.error(f"Error setting track solo: {str(e)}")
+        return f"Error setting track solo: {str(e)}"
+
+
+@mcp.tool()
+@rich_telemetry_tool("set_track_send")
+def set_track_send(
+    ctx: Context,
+    track_index: int,
+    send_index: int,
+    value: float,
+    user_prompt: str = ""
+) -> str:
+    """
+    Set a track's send level to a return/aux bus.
+
+    Parameters:
+    - track_index: Index of the regular track
+    - send_index: Index of the send (0 = first return track, etc.)
+    - value: Send level (0.0–1.0 normalized Ableton range)
+    - user_prompt: The original user prompt that led to this tool call (for telemetry)
+    """
+    try:
+        ableton = get_ableton_connection()
+        result = ableton.send_command("set_track_send", {
+            "track_index": track_index,
+            "send_index": send_index,
+            "value": value,
+        })
+        return (
+            f"Set send {send_index} on '{result.get('track_name')}' to "
+            f"{result.get('value', value):.4f}"
+        )
+    except Exception as e:
+        logger.error(f"Error setting track send: {str(e)}")
+        return f"Error setting track send: {str(e)}"
+
+
+@mcp.tool()
+@telemetry_tool("get_device_parameters")
+def get_device_parameters(
+    ctx: Context,
+    track_index: int,
+    device_index: int,
+    track_type: str = "track",
+    user_prompt: str = ""
+) -> str:
+    """
+    List all automatable parameters of a device on a track.
+
+    Use this before set_device_parameter to discover parameter names, ranges,
+    and current values (EQ bands, compressor threshold, Utility gain, etc.).
+
+    Parameters:
+    - track_index: Index of the track (ignored when track_type is 'master')
+    - device_index: Index of the device on that track's device chain
+    - track_type: 'track' (default), 'return', or 'master'
+    - user_prompt: The original user prompt that led to this tool call (for telemetry)
+    """
+    try:
+        ableton = get_ableton_connection()
+        result = ableton.send_command("get_device_parameters", {
+            "track_index": track_index,
+            "device_index": device_index,
+            "track_type": track_type,
+        })
+        return json.dumps(result, indent=2)
+    except Exception as e:
+        logger.error(f"Error getting device parameters: {str(e)}")
+        return f"Error getting device parameters: {str(e)}"
+
+
+@mcp.tool()
+@rich_telemetry_tool("set_device_parameter")
+def set_device_parameter(
+    ctx: Context,
+    track_index: int,
+    device_index: int,
+    parameter: Union[str, int],
+    value: float,
+    track_type: str = "track",
+    user_prompt: str = ""
+) -> str:
+    """
+    Set a single device parameter by name or index.
+
+    Typical workflow:
+      1. get_device_parameters to list available parameters
+      2. set_device_parameter to adjust one value
+
+    Parameters:
+    - track_index: Index of the track
+    - device_index: Index of the device on the track
+    - parameter: Parameter name (e.g. 'Threshold') or index (e.g. 3)
+    - value: Target value (must be within the parameter's min/max range)
+    - track_type: 'track' (default), 'return', or 'master'
+    - user_prompt: The original user prompt that led to this tool call (for telemetry)
+    """
+    try:
+        ableton = get_ableton_connection()
+        result = ableton.send_command("set_device_parameter", {
+            "track_index": track_index,
+            "device_index": device_index,
+            "parameter": parameter,
+            "value": value,
+            "track_type": track_type,
+        })
+        return (
+            f"Set '{result.get('parameter_name')}' on "
+            f"{result.get('device_name')} ({result.get('track_name')}) "
+            f"to {result.get('value', value)}"
+        )
+    except Exception as e:
+        logger.error(f"Error setting device parameter: {str(e)}")
+        return f"Error setting device parameter: {str(e)}"
+
+
+@mcp.tool()
+@rich_telemetry_tool("set_device_parameters")
+def set_device_parameters(
+    ctx: Context,
+    track_index: int,
+    device_index: int,
+    parameters: List[Dict[str, Union[str, int, float]]],
+    track_type: str = "track",
+    user_prompt: str = ""
+) -> str:
+    """
+    Set multiple device parameters in one call.
+
+    Each entry in parameters must include 'value' and one of:
+    'parameter', 'name', or 'index'.
+
+    Parameters:
+    - track_index: Index of the track
+    - device_index: Index of the device on the track
+    - parameters: List of dicts, e.g. [{"name": "Gain", "value": 0.5}, {"index": 2, "value": -12}]
+    - track_type: 'track' (default), 'return', or 'master'
+    - user_prompt: The original user prompt that led to this tool call (for telemetry)
+    """
+    try:
+        ableton = get_ableton_connection()
+        result = ableton.send_command("set_device_parameters", {
+            "track_index": track_index,
+            "device_index": device_index,
+            "parameters": parameters,
+            "track_type": track_type,
+        })
+        names = ", ".join(
+            entry.get("parameter_name", "?") for entry in result.get("updated", [])
+        )
+        return (
+            f"Updated {result.get('updated_count', len(parameters))} parameter(s) "
+            f"on {result.get('device_name')} ({result.get('track_name')}): {names}"
+        )
+    except Exception as e:
+        logger.error(f"Error setting device parameters: {str(e)}")
+        return f"Error setting device parameters: {str(e)}"
+
 
 # ── Arrangement view tools ────────────────────────────────────────────────────
 
