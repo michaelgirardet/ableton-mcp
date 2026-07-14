@@ -11,6 +11,7 @@ from chat_cli.mcp.tool_args import (
     extract_tool_calls_from_content,
     normalize_tool_arguments,
 )
+from chat_cli.providers.ollama_errors import raise_if_connection_error
 from chat_cli.providers.base import (
     ChatMessage,
     ChatResponse,
@@ -30,10 +31,12 @@ class OllamaProvider(LLMProvider):
         base_url: str,
         model: str,
         timeout_seconds: float = 120.0,
+        temperature: float = 0.0,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._model = model
         self._timeout = timeout_seconds
+        self._temperature = temperature
 
     async def chat(
         self,
@@ -47,9 +50,14 @@ class OllamaProvider(LLMProvider):
         }
         if tools:
             payload["tools"] = [_serialize_tool(tool) for tool in tools]
+        payload["options"] = {"temperature": self._temperature}
 
         async with httpx.AsyncClient(timeout=self._timeout) as client:
-            response = await client.post(f"{self._base_url}/api/chat", json=payload)
+            try:
+                response = await client.post(f"{self._base_url}/api/chat", json=payload)
+            except httpx.HTTPError as exc:
+                raise_if_connection_error(self._base_url, exc)
+                raise
             if response.is_error:
                 detail = _extract_ollama_error(response)
                 logger.error("Ollama /api/chat failed: %s", detail)

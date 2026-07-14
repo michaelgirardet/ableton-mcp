@@ -5,11 +5,32 @@ from chat_cli.mcp.tool_args import (
     normalize_notes_list,
     normalize_tool_arguments,
     resolve_tool_name,
+    validate_resolved_tool_name,
 )
 
 
 def test_resolve_tool_alias_create_track() -> None:
     assert resolve_tool_name("create_track") == "create_midi_track"
+
+
+def test_resolve_tool_alias_search_presets() -> None:
+    assert resolve_tool_name("search_presets") == "search_browser"
+    assert resolve_tool_name("search_for_presets") == "search_browser"
+
+
+def test_validate_resolved_tool_name_accepts_alias() -> None:
+    valid = {"search_browser", "create_midi_track"}
+    name, error = validate_resolved_tool_name("search_presets", valid)
+    assert name == "search_browser"
+    assert error is None
+
+
+def test_validate_resolved_tool_name_rejects_unknown() -> None:
+    valid = {"search_browser"}
+    name, error = validate_resolved_tool_name("search_for_sounds", valid)
+    assert name == "search_for_sounds"
+    assert error is not None
+    assert "search_browser" in error
 
 
 def test_normalize_notes_from_python_string() -> None:

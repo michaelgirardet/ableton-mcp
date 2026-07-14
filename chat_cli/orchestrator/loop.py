@@ -11,8 +11,16 @@ from rich.console import Console
 from chat_cli.config import Settings
 from chat_cli.mcp.client import AbletonMcpClient
 from chat_cli.mcp.tool_filter import filter_tools_for_provider
-from chat_cli.mcp.tool_args import normalize_tool_arguments, resolve_tool_name
+from chat_cli.mcp.tool_args import (
+    normalize_tool_arguments,
+    validate_resolved_tool_name,
+)
 from chat_cli.mcp.tools import mcp_tools_to_definitions
+from chat_cli.orchestrator.composition_plan import (
+    build_composition_plan,
+    format_plan_for_system_prompt,
+    is_composition_request,
+)
 from chat_cli.orchestrator.context import load_session_context
 from chat_cli.orchestrator.events import AgentEvent, AgentEventHandler
 from chat_cli.knowledge.retriever import retrieve_knowledge_context
@@ -21,6 +29,7 @@ from chat_cli.orchestrator.session_summary import (
     parse_session_snapshot,
     try_fast_answer,
 )
+from chat_cli.orchestrator.write_intent import WRITE_RETRY_NUDGE, is_write_intent
 from chat_cli.prompts.system import build_system_message
 from chat_cli.providers.base import ChatMessage, LLMProvider, ToolDefinition
 from chat_cli.providers.factory import get_provider
@@ -64,7 +73,18 @@ class AgentOrchestrator:
         session_context = await load_session_context(self._mcp_client)
         snapshot = parse_session_snapshot(session_context)
         session_summary = build_session_summary(snapshot) if snapshot else None
-        knowledge_context = retrieve_knowledge_context(user_prompt, snapshot)
+        knowledge_context = retrieve_knowledge_context(
+            user_prompt,
+            snapshot,
+            mode=self._settings.chat_mode,
+        )
+
+        plan_context = None
+        if self._settings.chat_mode == "compose" or is_composition_request(user_prompt):
+            plan = build_composition_plan(user_prompt)
+            if plan:
+                plan_context = format_plan_for_system_prompt(plan)
+                await self._emit("plan", plan=plan.to_dict(), markdown=plan.to_markdown())
 
         fast_answer = try_fast_answer(user_prompt, snapshot)
         if fast_answer:
@@ -79,6 +99,7 @@ class AgentOrchestrator:
         )
         tool_definitions = _mcp_tools_to_provider_tools(mcp_tools)
         tool_names = [tool.name for tool in mcp_tools]
+        valid_tools = set(tool_names)
 
         messages: list[ChatMessage] = [
             ChatMessage(
@@ -88,6 +109,7 @@ class AgentOrchestrator:
                     tool_names,
                     session_summary,
                     knowledge_context,
+                    plan_context,
                 ),
             ),
         ]
@@ -98,6 +120,7 @@ class AgentOrchestrator:
         executed: list[str] = []
         tool_events: list[dict[str, Any]] = []
         final_answer = ""
+        write_retry_done = False
 
         for round_index in range(1, self._settings.max_tool_rounds + 1):
             await self._emit("llm_start", round=round_index)
@@ -107,6 +130,17 @@ class AgentOrchestrator:
             messages.append(assistant)
 
             if not assistant.tool_calls:
+                if not write_retry_done and is_write_intent(user_prompt):
+                    write_retry_done = True
+                    logger.info(
+                        "Write intent detected without tool calls; nudging model (round %d)",
+                        round_index,
+                    )
+                    messages.append(
+                        ChatMessage(role="user", content=WRITE_RETRY_NUDGE)
+                    )
+                    continue
+
                 final_answer = assistant.content.strip() or "(No text response from model)"
                 await self._emit(
                     "assistant",
@@ -132,7 +166,10 @@ class AgentOrchestrator:
                 )
 
             for tool_call in assistant.tool_calls:
-                tool_name = resolve_tool_name(tool_call.name)
+                tool_name, validation_error = validate_resolved_tool_name(
+                    tool_call.name,
+                    valid_tools,
+                )
                 event_base = {
                     "round": round_index,
                     "name": tool_name,
@@ -144,6 +181,26 @@ class AgentOrchestrator:
                         tool_call.name,
                         tool_name,
                     )
+                if validation_error:
+                    tool_result = (
+                        f"Tool error: {validation_error} "
+                        "Retry with a valid tool name from the list."
+                    )
+                    executed.append(tool_name)
+                    event = {**event_base, "result": tool_result, "error": True}
+                    tool_events.append(event)
+                    await self._emit("tool_result", **event)
+                    self._print_tool_call(tool_name, tool_arguments=None)
+                    self._print_tool_result(tool_result)
+                    messages.append(
+                        ChatMessage(
+                            role="tool",
+                            content=tool_result,
+                            tool_name=tool_name,
+                        )
+                    )
+                    continue
+
                 try:
                     tool_arguments = normalize_tool_arguments(
                         tool_name, tool_call.arguments

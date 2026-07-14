@@ -25,3 +25,16 @@ def test_build_system_message_with_knowledge_context() -> None:
     message = build_system_message(knowledge_context="### EQ Eight\nCut lows with high-pass.")
     assert "EQ Eight" in message
     assert "get_device_parameters" in message
+
+
+def test_build_system_message_with_plan_context() -> None:
+    message = build_system_message(plan_context="## Plan: Drop techno")
+    assert "Drop techno" in message
+
+
+def test_build_system_message_mentions_wavetable_and_search_browser() -> None:
+    message = build_system_message()
+    assert "search_browser" in message
+    assert "Wavetable" in message
+    assert "search_presets" in message
+
