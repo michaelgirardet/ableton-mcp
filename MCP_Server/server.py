@@ -118,7 +118,8 @@ class AbletonConnection:
         is_modifying_command = command_type in [
             "create_midi_track", "create_audio_track", "set_track_name",
             "create_clip", "create_audio_clip", "add_notes_to_clip", "set_clip_name",
-            "set_tempo", "fire_clip", "stop_clip", "set_device_parameter", "set_device_parameters",
+            "set_tempo", "fire_clip", "stop_clip", "fire_scene", "set_scene_name",
+            "set_device_parameter", "set_device_parameters",
             "set_track_volume", "set_track_pan", "set_track_mute", "set_track_solo", "set_track_send",
             "start_playback", "stop_playback", "load_instrument_or_effect",
             "load_browser_item",
@@ -354,6 +355,28 @@ def create_midi_track(ctx: Context, index: int = -1, user_prompt: str = "") -> s
     except Exception as e:
         logger.error(f"Error creating MIDI track: {str(e)}")
         return f"Error creating MIDI track: {str(e)}"
+
+
+@mcp.tool()
+@telemetry_tool("create_audio_track")
+def create_audio_track(ctx: Context, index: int = -1, user_prompt: str = "") -> str:
+    """
+    Create a new audio track in the Ableton session.
+
+    Parameters:
+    - index: The index to insert the track at (-1 = end of list)
+    - user_prompt: The original user prompt that led to this tool call (for telemetry)
+    """
+    try:
+        ableton = get_ableton_connection()
+        result = ableton.send_command("create_audio_track", {"index": index})
+        return (
+            f"Created new audio track at index {result.get('index', index)}: "
+            f"{result.get('name', 'unknown')}"
+        )
+    except Exception as e:
+        logger.error(f"Error creating audio track: {str(e)}")
+        return f"Error creating audio track: {str(e)}"
 
 
 @mcp.tool()
@@ -614,6 +637,72 @@ def stop_clip(ctx: Context, track_index: int, clip_index: int, user_prompt: str 
     except Exception as e:
         logger.error(f"Error stopping clip: {str(e)}")
         return f"Error stopping clip: {str(e)}"
+
+
+@mcp.tool()
+@telemetry_tool("get_scenes")
+def get_scenes(ctx: Context, user_prompt: str = "") -> str:
+    """
+    List Session View scenes with clip occupancy per track.
+
+    Use before fire_scene to pick the right scene index, or to inspect song structure.
+
+    Parameters:
+    - user_prompt: The original user prompt that led to this tool call (for telemetry)
+    """
+    try:
+        ableton = get_ableton_connection()
+        result = ableton.send_command("get_scenes")
+        return json.dumps(result, indent=2)
+    except Exception as e:
+        logger.error(f"Error getting scenes: {str(e)}")
+        return f"Error getting scenes: {str(e)}"
+
+
+@mcp.tool()
+@telemetry_tool("fire_scene")
+def fire_scene(ctx: Context, scene_index: int, user_prompt: str = "") -> str:
+    """
+    Launch all clips in a Session View scene row.
+
+    Parameters:
+    - scene_index: Index of the scene to launch (0-based)
+    - user_prompt: The original user prompt that led to this tool call (for telemetry)
+    """
+    try:
+        ableton = get_ableton_connection()
+        result = ableton.send_command("fire_scene", {"scene_index": scene_index})
+        return (
+            f"Fired scene {result.get('scene_index', scene_index)} "
+            f"({result.get('scene_name', '')})"
+        )
+    except Exception as e:
+        logger.error(f"Error firing scene: {str(e)}")
+        return f"Error firing scene: {str(e)}"
+
+
+@mcp.tool()
+@rich_telemetry_tool("set_scene_name")
+def set_scene_name(ctx: Context, scene_index: int, name: str, user_prompt: str = "") -> str:
+    """
+    Rename a Session View scene.
+
+    Parameters:
+    - scene_index: Index of the scene to rename (0-based)
+    - name: New scene name (e.g. 'Intro', 'Drop', 'Break')
+    - user_prompt: The original user prompt that led to this tool call (for telemetry)
+    """
+    try:
+        ableton = get_ableton_connection()
+        result = ableton.send_command("set_scene_name", {
+            "scene_index": scene_index,
+            "name": name,
+        })
+        return f"Renamed scene {scene_index} to: {result.get('name', name)}"
+    except Exception as e:
+        logger.error(f"Error setting scene name: {str(e)}")
+        return f"Error setting scene name: {str(e)}"
+
 
 @mcp.tool()
 @telemetry_tool("start_playback")

@@ -266,9 +266,9 @@ class AbletonMCP(ControlSurface):
                 track_index = params.get("track_index", 0)
                 response["result"] = self._get_track_info(track_index)
             # Commands that modify Live's state should be scheduled on the main thread
-            elif command_type in ["create_midi_track", "set_track_name",
+            elif command_type in ["create_midi_track", "create_audio_track", "set_track_name",
                                  "create_clip", "create_audio_clip", "add_notes_to_clip", "set_clip_name",
-                                 "set_tempo", "fire_clip", "stop_clip",
+                                 "set_tempo", "fire_clip", "stop_clip", "fire_scene", "set_scene_name",
                                  "start_playback", "stop_playback", "load_browser_item",
                                  "set_track_volume", "set_track_pan", "set_track_mute", "set_track_solo",
                                  "set_track_send", "set_device_parameter", "set_device_parameters",
@@ -285,6 +285,9 @@ class AbletonMCP(ControlSurface):
                         if command_type == "create_midi_track":
                             index = params.get("index", -1)
                             result = self._create_midi_track(index)
+                        elif command_type == "create_audio_track":
+                            index = params.get("index", -1)
+                            result = self._create_audio_track(index)
                         elif command_type == "set_track_name":
                             track_index = params.get("track_index", 0)
                             name = params.get("name", "")
@@ -322,6 +325,13 @@ class AbletonMCP(ControlSurface):
                             track_index = params.get("track_index", 0)
                             clip_index = params.get("clip_index", 0)
                             result = self._stop_clip(track_index, clip_index)
+                        elif command_type == "fire_scene":
+                            scene_index = params.get("scene_index", 0)
+                            result = self._fire_scene(scene_index)
+                        elif command_type == "set_scene_name":
+                            scene_index = params.get("scene_index", 0)
+                            name = params.get("name", "")
+                            result = self._set_scene_name(scene_index, name)
                         elif command_type == "start_playback":
                             result = self._start_playback()
                         elif command_type == "stop_playback":
@@ -461,6 +471,8 @@ class AbletonMCP(ControlSurface):
             elif command_type == "get_arrangement_clips":
                 track_index = params.get("track_index", 0)
                 response["result"] = self._get_arrangement_clips(track_index)
+            elif command_type == "get_scenes":
+                response["result"] = self._get_scenes()
             else:
                 response["status"] = "error"
                 response["message"] = "Unknown command: " + command_type
@@ -618,8 +630,89 @@ class AbletonMCP(ControlSurface):
         except Exception as e:
             self.log_message("Error creating MIDI track: " + str(e))
             raise
-    
-    
+
+    def _create_audio_track(self, index):
+        """Create a new audio track at the specified index."""
+        try:
+            self._song.create_audio_track(index)
+            new_track_index = len(self._song.tracks) - 1 if index == -1 else index
+            new_track = self._song.tracks[new_track_index]
+            return {
+                "index": new_track_index,
+                "name": new_track.name,
+                "is_audio_track": new_track.has_audio_input,
+            }
+        except Exception as e:
+            self.log_message("Error creating audio track: " + str(e))
+            raise
+
+    def _get_scenes(self):
+        """Return Session View scenes with clip occupancy per track."""
+        try:
+            scenes = []
+            for scene_index, scene in enumerate(self._song.scenes):
+                track_clips = []
+                for track_index, track in enumerate(self._song.tracks):
+                    clip_info = None
+                    if scene_index < len(track.clip_slots):
+                        clip_slot = track.clip_slots[scene_index]
+                        if clip_slot.has_clip:
+                            clip = clip_slot.clip
+                            clip_info = {
+                                "name": clip.name,
+                                "length": clip.length,
+                                "is_playing": clip.is_playing,
+                            }
+                    track_clips.append({
+                        "track_index": track_index,
+                        "track_name": track.name,
+                        "has_clip": clip_info is not None,
+                        "clip": clip_info,
+                    })
+                scenes.append({
+                    "index": scene_index,
+                    "name": scene.name,
+                    "track_clips": track_clips,
+                })
+            return {
+                "scene_count": len(scenes),
+                "scenes": scenes,
+            }
+        except Exception as e:
+            self.log_message("Error getting scenes: " + str(e))
+            raise
+
+    def _fire_scene(self, scene_index):
+        """Launch all clips in a Session View scene."""
+        try:
+            if scene_index < 0 or scene_index >= len(self._song.scenes):
+                raise IndexError("Scene index out of range")
+            scene = self._song.scenes[scene_index]
+            scene.fire()
+            return {
+                "fired": True,
+                "scene_index": scene_index,
+                "scene_name": scene.name,
+            }
+        except Exception as e:
+            self.log_message("Error firing scene: " + str(e))
+            raise
+
+    def _set_scene_name(self, scene_index, name):
+        """Rename a Session View scene."""
+        try:
+            if scene_index < 0 or scene_index >= len(self._song.scenes):
+                raise IndexError("Scene index out of range")
+            scene = self._song.scenes[scene_index]
+            scene.name = name
+            return {
+                "scene_index": scene_index,
+                "name": scene.name,
+            }
+        except Exception as e:
+            self.log_message("Error setting scene name: " + str(e))
+            raise
+
     def _set_track_name(self, track_index, name):
         """Set the name of a track"""
         try:

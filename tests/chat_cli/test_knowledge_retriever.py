@@ -75,8 +75,20 @@ def test_format_track_devices_for_ui_includes_hints():
     assert rows[0]["devices"][0]["name"] == "Drum Rack"
 
 
-def test_knowledge_index_exists():
+def test_list_suggestions_filters_compose_mode() -> None:
+    suggestions = list_suggestions(mode="compose", limit=10)
+    labels = [item["label"] for item in suggestions]
+    assert "Drop techno 128" in labels or "Progression pop Do majeur" in labels
+
+
+def test_retrieve_knowledge_includes_recipe_doc() -> None:
+    context = retrieve_knowledge_context("drop techno 128", mode="compose")
+    assert "techno" in context.lower() or "Recipe" in context
+
+
+def test_knowledge_index_exists() -> None:
     index_path = Path(__file__).resolve().parents[2] / "knowledge" / "index.json"
     data = json.loads(index_path.read_text(encoding="utf-8"))
     assert "Eq8" in data["devices"]
     assert len(data["recipes"]) >= 4
+    assert "recipe_docs" in data

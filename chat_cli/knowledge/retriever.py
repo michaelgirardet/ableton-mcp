@@ -103,15 +103,70 @@ def _device_doc_entry(class_name: str, entry: dict[str, Any]) -> str:
     return f"{header}\n{body}"
 
 
+def _normalize_mode(mode: str | None) -> str:
+    normalized = (mode or "auto").strip().lower()
+    if normalized in {"compose", "mix", "lyrics", "auto"}:
+        return normalized
+    return "auto"
+
+
+def _recipe_matches_mode(recipe_modes: list[str] | None, mode: str) -> bool:
+    if not recipe_modes:
+        return mode == "auto"
+    if mode == "auto":
+        return True
+    return mode in recipe_modes
+
+
+def _load_recipe_docs(user_prompt: str, mode: str, max_chars: int = 2000) -> str:
+    index = _load_index()
+    recipe_docs: dict[str, Any] = index.get("recipe_docs", {})
+    if not recipe_docs:
+        return ""
+
+    scored: list[tuple[int, str, dict[str, Any]]] = []
+    for recipe_id, entry in recipe_docs.items():
+        entry_modes = entry.get("modes", ["auto"])
+        if not _recipe_matches_mode(entry_modes, mode):
+            continue
+        score = _score_aliases(user_prompt, entry.get("aliases", []))
+        if mode == "compose" and recipe_id == "techno-drop":
+            score += 1
+        if mode == "mix" and recipe_id == "voice-mix":
+            score += 1
+        scored.append((score, recipe_id, entry))
+
+    scored.sort(key=lambda item: item[0], reverse=True)
+    sections: list[str] = []
+    for _, recipe_id, entry in scored[:2]:
+        body = _read_doc(entry.get("doc", ""))
+        if body:
+            sections.append(f"### Recipe: {recipe_id}\n{body}")
+
+    if not sections and mode != "auto":
+        for _, recipe_id, entry in list(recipe_docs.items())[:1]:
+            body = _read_doc(entry.get("doc", ""))
+            if body:
+                sections.append(f"### Recipe: {recipe_id}\n{body}")
+
+    return _truncate("\n\n".join(sections), max_chars)
+
+
 def retrieve_knowledge_context(
     user_prompt: str,
     snapshot: dict[str, Any] | None = None,
     max_chars: int = _DEFAULT_MAX_CHARS,
+    mode: str | None = None,
 ) -> str:
     """Build a compact documentation excerpt for the LLM system prompt."""
     index = _load_index()
+    normalized_mode = _normalize_mode(mode)
     sections: list[str] = []
     used_slugs: set[str] = set()
+
+    recipe_context = _load_recipe_docs(user_prompt, normalized_mode)
+    if recipe_context:
+        sections.append(recipe_context)
 
     session_devices = extract_session_devices(snapshot)
     devices_index: dict[str, Any] = index.get("devices", {})
@@ -180,12 +235,15 @@ def retrieve_knowledge_context(
 def list_suggestions(
     snapshot: dict[str, Any] | None = None,
     limit: int = 6,
+    mode: str | None = None,
 ) -> list[dict[str, str]]:
     """Return prompt suggestion chips for the UI."""
     index = _load_index()
     recipes: list[dict[str, Any]] = index.get("recipes", [])
     if not recipes:
         return []
+
+    normalized_mode = _normalize_mode(mode)
 
     normalized_devices = {
         device.get("class_name", "").lower()
@@ -194,6 +252,8 @@ def list_suggestions(
     scored: list[tuple[int, dict[str, Any]]] = []
 
     for recipe in recipes:
+        if not _recipe_matches_mode(recipe.get("modes"), normalized_mode):
+            continue
         score = 0
         tags = [str(tag).lower() for tag in recipe.get("tags", [])]
         for tag in tags:

@@ -35,6 +35,7 @@ CONCEPT_SECTIONS = {
     "3.3 The Browser": "browser",
     "3.14 The Mixer": "mixer",
     "3.13 Scale Awareness": "scale-awareness",
+    "7.2 Tracks and Scenes": "session-view",
 }
 
 SECTION_RE = re.compile(r"^(\d+\.\d+(?:\.\d+)?)\s+(.+)$")

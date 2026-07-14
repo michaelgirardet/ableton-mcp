@@ -239,6 +239,8 @@ ABLETON_MCP_DISABLE_TELEMETRY=true
 - Pistes et clips : création MIDI, ajout de notes, lecture/arrêt de clips
 - Browser : `search_browser`, `get_browser_tree`, chargement d'instruments/effets
 - Mixage : volume, pan, mute, solo, sends ; lecture/réglage des paramètres de devices (EQ, compresseur, Utility…)
+- Session : `get_scenes`, `fire_scene`, `set_scene_name`
+- Pistes : `create_midi_track`, `create_audio_track`
 - Arrangement : duplication Session → Arrangement, déplacement du playhead
 - Transport : lecture, stop, tempo
 
@@ -255,6 +257,11 @@ ABLETON_MCP_DISABLE_TELEMETRY=true
 | Auth optionnelle | Token partagé via `ABLETON_AUTH_TOKEN` ou `auth_token.txt` |
 | `ableton-chat` | CLI Ollama + boucle agent MCP (Phase 2 du projet) |
 | Base de connaissances | Manuel Live 12 indexé (`knowledge/`) injecté dans le contexte agent + UI |
+| Scènes Session | `get_scenes`, `fire_scene`, `set_scene_name` |
+| Piste audio | `create_audio_track` |
+| Plans de composition | Plan multi-étapes automatique pour les demandes « compose / drop / morceau » |
+| Modes agent | `ABLETON_CHAT_MODE=compose|mix|lyrics|auto` + `--mode` sur le CLI |
+| Paroles | `ableton-chat lyrics "thème"` (texte structuré, sans TTS) |
 
 ### Base de connaissances Ableton
 
@@ -267,6 +274,21 @@ Pour régénérer les extraits après mise à jour du manuel :
 ```bash
 python scripts/extract_knowledge.py
 ```
+
+### Modes agent et paroles
+
+```bash
+# Mode composition (recettes techno/pop, plans multi-étapes)
+ableton-chat chat --mode compose "Crée un drop techno 128 BPM"
+
+# Mode mix
+ableton-chat chat --mode mix "Compresse la piste voix"
+
+# Paroles (fichier lyrics_output.txt par défaut)
+ableton-chat lyrics "nuit urbaine" --genre pop -o ma-chanson.txt
+```
+
+Variables : `ABLETON_CHAT_MODE=compose` dans `.env` pour l’UI web.
 
 ---
 
@@ -326,8 +348,11 @@ export ABLETON_BIND_HOST=0.0.0.0
 
 ### Le chat CLI Ollama n'appelle pas les bons outils
 
-- Utilisez un modèle récent avec tool calling (`llama3.1`, `qwen2.5`, etc.).
+- Utilisez un modèle avec **tool calling** fiable : `qwen3-coder:30b`, `llama3.1`, `mistral-nemo` (évitez les modèles qui répondent en texte sans appeler d'outils).
+- `OLLAMA_TEMPERATURE=0` (défaut) améliore la fiabilité des appels d'outils.
+- `OLLAMA_TOOL_SET=essential` limite la surface d'outils (~23) pour les LLM locaux.
 - Vérifiez qu'Ollama tourne : `curl http://localhost:11434/api/tags`
+- Exemple workflow Wavetable sur piste 0 : `get_track_info(0)` → `search_browser("Wavetable")` → `load_instrument_or_effect` → `create_clip` → `add_notes_to_clip` (pas de `search_presets` ni `create_audio_track`).
 
 ### Télémétrie
 

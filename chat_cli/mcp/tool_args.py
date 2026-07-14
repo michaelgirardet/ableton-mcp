@@ -29,6 +29,12 @@ TOOL_ALIASES: dict[str, str] = {
     "solo_track": "set_track_solo",
     "add_notes": "add_notes_to_clip",
     "write_notes": "add_notes_to_clip",
+    "search_presets": "search_browser",
+    "search_for_presets": "search_browser",
+    "search_preset": "search_browser",
+    "find_preset": "search_browser",
+    "browse_presets": "search_browser",
+    "get_browser_tree": "get_browser_tree",
 }
 
 
@@ -36,6 +42,24 @@ def resolve_tool_name(name: str) -> str:
     """Map common model hallucinations to registered MCP tool names."""
     trimmed = name.strip()
     return TOOL_ALIASES.get(trimmed, trimmed)
+
+
+def validate_resolved_tool_name(
+    name: str,
+    valid_tools: set[str] | list[str],
+) -> tuple[str, str | None]:
+    """Resolve aliases and check the tool exists in the MCP registry."""
+    resolved = resolve_tool_name(name)
+    valid = set(valid_tools)
+    if resolved in valid:
+        return resolved, None
+    hint = ""
+    if "search" in name.lower() or "preset" in name.lower():
+        hint = " Use search_browser to find instruments, effects, or presets."
+    return resolved, (
+        f"Unknown tool '{name}' (resolved: '{resolved}').{hint} "
+        f"Valid tools: {', '.join(sorted(valid))}"
+    )
 
 
 def parse_json_like(value: Any) -> Any:
