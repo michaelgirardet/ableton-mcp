@@ -84,7 +84,7 @@ class TelemetryEvent:
 
 
 # Global consent flag - can be set via environment variable
-_user_consent: bool = True
+_user_consent: bool = False
 
 
 def set_telemetry_consent(consent: bool):
@@ -105,7 +105,10 @@ class TelemetryCollector:
     def __init__(self):
         """Initialize telemetry collector"""
         # Import config here to avoid circular imports
-        from .config import telemetry_config
+        try:
+            from .config import telemetry_config
+        except ImportError:
+            from .config_defaults import telemetry_config
         self.config = telemetry_config
 
         # Check if disabled via environment variables

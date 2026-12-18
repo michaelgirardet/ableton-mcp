@@ -50,6 +50,7 @@ coverage.xml
 # Logs
 *.log
 logs/
+lyrics_output.txt
 
 # Environment variables
 .env
@@ -59,6 +60,11 @@ auth_token.txt
 
 # Telemetry config (contains Supabase credentials)
 MCP_Server/config.py
+
+# Ableton documentation (copyrighted; local use only)
+knowledge/sources/
+knowledge/local/
+*.pdf
 
 # Lock files (optional - uncomment if you don't want to track)
 # uv.lock

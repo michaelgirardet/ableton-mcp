@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Extract Ableton manual sections into knowledge/ markdown files."""
+"""Extract local Ableton manual sections into gitignored knowledge/local/.
+
+The Ableton Live manual is copyrighted. Keep the source and extracts on your
+machine only — never commit them to a public repository.
+"""
 
 from __future__ import annotations
 
@@ -9,10 +13,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 MANUAL = ROOT / "knowledge" / "sources" / "ableton-live-12-manual.md"
-OUT_DEVICES = ROOT / "knowledge" / "devices"
-OUT_CONCEPTS = ROOT / "knowledge" / "concepts"
+OUT_ROOT = ROOT / "knowledge" / "local"
+OUT_DEVICES = OUT_ROOT / "devices"
+OUT_CONCEPTS = OUT_ROOT / "concepts"
 
-# Top-level manual sections to extract: title -> output slug
 DEVICE_SECTIONS = {
     "28.2 Auto Filter": "auto-filter",
     "28.9 Compressor": "compressor",
@@ -37,7 +41,6 @@ CONCEPT_SECTIONS = {
     "3.13 Scale Awareness": "scale-awareness",
 }
 
-SECTION_RE = re.compile(r"^(\d+\.\d+(?:\.\d+)?)\s+(.+)$")
 TOP_LEVEL_RE = re.compile(r"^(\d+\.\d+)\s+(.+)$")
 
 
@@ -70,7 +73,6 @@ def _find_section_starts(lines: list[str]) -> dict[str, int]:
         if not match:
             continue
         title = f"{match.group(1)} {match.group(2)}"
-        # Manual body starts around line 1900; prefer later occurrences.
         if title not in hits or index > 1500:
             hits[title] = index
     return hits
@@ -106,14 +108,18 @@ def extract_sections(
             continue
         path = output_dir / f"{slug}.md"
         path.write_text(f"# {title}\n\n{body}\n", encoding="utf-8")
-        written[slug] = str(path.relative_to(ROOT / "knowledge"))
-        print(f"OK: {path.name} ({len(body)} chars)")
+        written[slug] = str(path.relative_to(OUT_ROOT))
+        print(f"OK: {path} ({len(body)} chars)")
     return written
 
 
 def main() -> None:
     if not MANUAL.exists():
-        raise SystemExit(f"Manual not found: {MANUAL}")
+        raise SystemExit(
+            "Manual not found: "
+            f"{MANUAL}\n"
+            "Place a local Markdown conversion there. Do not commit it."
+        )
 
     lines = MANUAL.read_text(encoding="utf-8").splitlines()
     starts = _find_section_starts(lines)
@@ -123,12 +129,16 @@ def main() -> None:
 
     manifest = {
         "source": str(MANUAL.relative_to(ROOT)),
+        "output": str(OUT_ROOT.relative_to(ROOT)),
         "device_sections": list(DEVICE_SECTIONS.keys()),
         "concept_sections": list(CONCEPT_SECTIONS.keys()),
+        "note": "Local copyrighted extracts — do not commit.",
     }
-    manifest_path = ROOT / "knowledge" / "extraction-manifest.json"
+    manifest_path = OUT_ROOT / "extraction-manifest.json"
+    OUT_ROOT.mkdir(parents=True, exist_ok=True)
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(f"Wrote {manifest_path}")
+    print("These files are gitignored. Keep them private.")
 
 
 if __name__ == "__main__":
