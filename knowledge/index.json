@@ -1,0 +1,161 @@
+{
+  "devices": {
+    "Eq8": {
+      "display_name": "EQ Eight",
+      "doc": "devices/eq-eight.md",
+      "key_params": ["Frequency", "Gain", "Filter Type", "Q"],
+      "aliases": ["eq eight", "eq8", "equalizer", "égaliseur", "eq"]
+    },
+    "Compressor2": {
+      "display_name": "Compressor",
+      "doc": "devices/compressor.md",
+      "key_params": ["Threshold", "Ratio", "Attack", "Release", "Gain"],
+      "aliases": ["compressor", "compresseur", "compression"]
+    },
+    "GlueCompressor": {
+      "display_name": "Glue Compressor",
+      "doc": "devices/glue-compressor.md",
+      "key_params": ["Threshold", "Ratio", "Attack", "Release", "Makeup"],
+      "aliases": ["glue", "glue compressor"]
+    },
+    "AutoFilter": {
+      "display_name": "Auto Filter",
+      "doc": "devices/auto-filter.md",
+      "key_params": ["Freq", "Res", "Filter Type", "LFO Amount"],
+      "aliases": ["auto filter", "filter", "filtre", "low pass", "high pass"]
+    },
+    "Reverb": {
+      "display_name": "Reverb",
+      "doc": "devices/reverb.md",
+      "key_params": ["Decay Time", "Dry/Wet", "Predelay", "Room Size"],
+      "aliases": ["reverb", "réverb", "reverberation", "espace"]
+    },
+    "Hybrid": {
+      "display_name": "Hybrid Reverb",
+      "doc": "devices/hybrid-reverb.md",
+      "key_params": ["Decay", "Dry/Wet", "Blend", "Predelay"],
+      "aliases": ["hybrid reverb", "hybrid"]
+    },
+    "Delay": {
+      "display_name": "Delay",
+      "doc": "devices/delay.md",
+      "key_params": ["Delay Time", "Feedback", "Dry/Wet"],
+      "aliases": ["delay", "délai", "echo delay"]
+    },
+    "Echo": {
+      "display_name": "Echo",
+      "doc": "devices/echo.md",
+      "key_params": ["Delay Time", "Feedback", "Dry/Wet", "Filter"],
+      "aliases": ["echo"]
+    },
+    "Utility": {
+      "display_name": "Utility",
+      "doc": "devices/utility.md",
+      "key_params": ["Gain", "Width", "Bass Mono", "Phase Invert"],
+      "aliases": ["utility", "gain", "stereo width", "largeur"]
+    },
+    "DrumBuss": {
+      "display_name": "Drum Buss",
+      "doc": "devices/drum-buss.md",
+      "key_params": ["Drive", "Crunch", "Damp", "Transients"],
+      "aliases": ["drum buss", "drums", "batterie", "kick"]
+    },
+    "Saturator": {
+      "display_name": "Saturator",
+      "doc": "devices/saturator.md",
+      "key_params": ["Drive", "Dry/Wet", "Curve Type", "Output"],
+      "aliases": ["saturator", "saturation", "distortion", "drive"]
+    },
+    "Analog": {
+      "display_name": "Analog",
+      "doc": "devices/analog.md",
+      "key_params": ["Osc1 Level", "Filter Freq", "Filter Res", "Amp Level"],
+      "aliases": ["analog", "synth", "synthé"]
+    },
+    "Operator": {
+      "display_name": "Operator",
+      "doc": "devices/operator.md",
+      "key_params": ["Osc-A Level", "Filter Freq", "Filter Res", "Spread"],
+      "aliases": ["operator", "fm", "synth"]
+    },
+    "OriginalSimpler": {
+      "display_name": "Simpler",
+      "doc": "devices/simpler.md",
+      "key_params": ["Start", "Length", "Loop", "Filter Freq", "Gain"],
+      "aliases": ["simpler", "sample", "sampler"]
+    },
+    "Wavetable": {
+      "display_name": "Wavetable",
+      "doc": "devices/wavetable.md",
+      "key_params": ["Osc 1 Pos", "Filter 1 Freq", "Filter 1 Res", "Amp Attack"],
+      "aliases": ["wavetable", "lead", "bass", "synth"]
+    },
+    "DrumGroup": {
+      "display_name": "Drum Rack",
+      "doc": "devices/drum-buss.md",
+      "key_params": [],
+      "aliases": ["drum rack", "drums", "kit", "808"]
+    },
+    "InstrumentGroup": {
+      "display_name": "Instrument Rack",
+      "doc": "devices/analog.md",
+      "key_params": [],
+      "aliases": ["instrument rack", "rack"]
+    },
+    "AudioEffectGroup": {
+      "display_name": "Audio Effect Rack",
+      "doc": "devices/utility.md",
+      "key_params": [],
+      "aliases": ["effect rack", "audio effect rack"]
+    }
+  },
+  "concepts": {
+    "mixer": {
+      "display_name": "Mixer",
+      "doc": "concepts/mixer.md",
+      "aliases": ["volume", "pan", "send", "mix", "mixage", "solo", "mute", "retour"]
+    },
+    "browser": {
+      "display_name": "Browser",
+      "doc": "concepts/browser.md",
+      "aliases": ["browser", "search", "preset", "library", "browser", "chercher", "charger"]
+    },
+    "scale": {
+      "display_name": "Scale Awareness",
+      "doc": "concepts/scale-awareness.md",
+      "aliases": ["scale", "gamme", "tonalité", "mineur", "majeur", "accord", "chord", "progression"]
+    }
+  },
+  "recipes": [
+    {
+      "label": "Couper les basses (EQ)",
+      "prompt": "Sur la piste basse, utilise get_device_parameters puis règle un EQ Eight pour couper sous 80 Hz.",
+      "tags": ["eq", "bass", "mix", "basse"]
+    },
+    {
+      "label": "Compression voix",
+      "prompt": "Sur la piste voix, ajuste le Compressor : threshold, ratio et makeup pour une voix plus présente.",
+      "tags": ["compressor", "voice", "voix", "mix"]
+    },
+    {
+      "label": "Reverb sur return",
+      "prompt": "Augmente le send reverb des pistes principales vers le return reverb pour plus d'espace.",
+      "tags": ["reverb", "send", "mix"]
+    },
+    {
+      "label": "Créer piste MIDI + synthé",
+      "prompt": "Crée une piste MIDI, charge un synthé depuis le browser, et crée un clip de 4 mesures.",
+      "tags": ["midi", "track", "synth"]
+    },
+    {
+      "label": "Progression pop Do majeur",
+      "prompt": "Crée une progression d'accords pop en Do majeur sur 4 mesures (piano ou pads).",
+      "tags": ["chord", "progression", "midi", "pop"]
+    },
+    {
+      "label": "Résumé session",
+      "prompt": "Donne un résumé détaillé de la session Ableton actuelle.",
+      "tags": ["session", "info"]
+    }
+  ]
+}

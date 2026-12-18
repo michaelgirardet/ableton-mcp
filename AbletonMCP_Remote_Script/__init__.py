@@ -17,7 +17,8 @@ except ImportError:
 
 # Constants for socket communication
 DEFAULT_PORT = 9877
-HOST = "0.0.0.0"
+HOST = os.environ.get("ABLETON_BIND_HOST", "127.0.0.1")
+AUTH_TOKEN_FILENAME = "auth_token.txt"
 
 def create_instance(c_instance):
     """Create and return the AbletonMCP script instance"""
@@ -39,6 +40,7 @@ class AbletonMCP(ControlSurface):
         
         # Cache the song reference for easier access
         self._song = self.song()
+        self._required_auth_token = self._load_auth_token()
         
         # Start the socket server
         self.start_server()
@@ -46,8 +48,38 @@ class AbletonMCP(ControlSurface):
         self.log_message("AbletonMCP initialized")
         
         # Show a message in Ableton
-        self.show_message("AbletonMCP: Listening for commands on port " + str(DEFAULT_PORT))
+        bind_msg = "AbletonMCP: Listening on " + HOST + ":" + str(DEFAULT_PORT)
+        if self._required_auth_token:
+            bind_msg += " (auth required)"
+        self.show_message(bind_msg)
     
+    def _load_auth_token(self):
+        """Load optional auth token from env or auth_token.txt next to this script."""
+        token = os.environ.get("ABLETON_AUTH_TOKEN", "")
+        if token:
+            return token.strip()
+        try:
+            script_dir = os.path.dirname(os.path.realpath(__file__))
+            token_path = os.path.join(script_dir, AUTH_TOKEN_FILENAME)
+            if os.path.isfile(token_path):
+                with open(token_path, "r") as token_file:
+                    return token_file.read().strip()
+        except Exception as e:
+            self.log_message("Could not load auth token file: " + str(e))
+        return ""
+
+    def _validate_auth(self, command):
+        """Return an error response dict if auth fails, else None."""
+        if not self._required_auth_token:
+            return None
+        provided = command.get("auth_token", "")
+        if provided != self._required_auth_token:
+            return {
+                "status": "error",
+                "message": "Authentication failed: invalid or missing auth token"
+            }
+        return None
+
     def disconnect(self):
         """Called when Ableton closes or the control surface is removed"""
         self.log_message("AbletonMCP disconnecting...")
@@ -210,6 +242,10 @@ class AbletonMCP(ControlSurface):
     
     def _process_command(self, command):
         """Process a command from the client and return a response"""
+        auth_error = self._validate_auth(command)
+        if auth_error:
+            return auth_error
+
         command_type = command.get("type", "")
         params = command.get("params", {})
         
@@ -223,6 +259,9 @@ class AbletonMCP(ControlSurface):
             # Route the command to the appropriate handler
             if command_type == "get_session_info":
                 response["result"] = self._get_session_info()
+            elif command_type == "get_session_snapshot":
+                include_return_tracks = params.get("include_return_tracks", False)
+                response["result"] = self._get_session_snapshot(include_return_tracks)
             elif command_type == "get_track_info":
                 track_index = params.get("track_index", 0)
                 response["result"] = self._get_track_info(track_index)
@@ -231,6 +270,8 @@ class AbletonMCP(ControlSurface):
                                  "create_clip", "create_audio_clip", "add_notes_to_clip", "set_clip_name",
                                  "set_tempo", "fire_clip", "stop_clip",
                                  "start_playback", "stop_playback", "load_browser_item",
+                                 "set_track_volume", "set_track_pan", "set_track_mute", "set_track_solo",
+                                 "set_track_send", "set_device_parameter", "set_device_parameters",
                                  # Arrangement view – must run on the main thread
                                  "switch_to_arrangement_view", "set_current_song_time",
                                  "duplicate_session_clip_to_arrangement"]:
@@ -262,7 +303,9 @@ class AbletonMCP(ControlSurface):
                             track_index = params.get("track_index", 0)
                             clip_index = params.get("clip_index", 0)
                             notes = params.get("notes", [])
-                            result = self._add_notes_to_clip(track_index, clip_index, notes)
+                            mode = params.get("mode", "replace")
+                            result = self._add_notes_to_clip(
+                                track_index, clip_index, notes, mode=mode)
                         elif command_type == "set_clip_name":
                             track_index = params.get("track_index", 0)
                             clip_index = params.get("clip_index", 0)
@@ -291,6 +334,51 @@ class AbletonMCP(ControlSurface):
                             track_index = params.get("track_index", 0)
                             item_uri = params.get("item_uri", "")
                             result = self._load_browser_item(track_index, item_uri)
+                        elif command_type == "set_track_volume":
+                            result = self._set_track_volume(
+                                params.get("track_index", 0),
+                                params.get("volume"),
+                                params.get("track_type", "track"),
+                            )
+                        elif command_type == "set_track_pan":
+                            result = self._set_track_pan(
+                                params.get("track_index", 0),
+                                params.get("panning"),
+                                params.get("track_type", "track"),
+                            )
+                        elif command_type == "set_track_mute":
+                            result = self._set_track_mute(
+                                params.get("track_index", 0),
+                                params.get("mute"),
+                                params.get("track_type", "track"),
+                            )
+                        elif command_type == "set_track_solo":
+                            result = self._set_track_solo(
+                                params.get("track_index", 0),
+                                params.get("solo"),
+                                params.get("track_type", "track"),
+                            )
+                        elif command_type == "set_track_send":
+                            result = self._set_track_send(
+                                params.get("track_index", 0),
+                                params.get("send_index", 0),
+                                params.get("value"),
+                            )
+                        elif command_type == "set_device_parameter":
+                            result = self._set_device_parameter(
+                                params.get("track_index", 0),
+                                params.get("device_index", 0),
+                                params.get("parameter"),
+                                params.get("value"),
+                                params.get("track_type", "track"),
+                            )
+                        elif command_type == "set_device_parameters":
+                            result = self._set_device_parameters(
+                                params.get("track_index", 0),
+                                params.get("device_index", 0),
+                                params.get("parameters", []),
+                                params.get("track_type", "track"),
+                            )
                         # ── Arrangement view commands ──────────────────────────────
                         elif command_type == "switch_to_arrangement_view":
                             result = self._switch_to_arrangement_view()
@@ -352,6 +440,23 @@ class AbletonMCP(ControlSurface):
             elif command_type == "get_browser_items_at_path":
                 path = params.get("path", "")
                 response["result"] = self.get_browser_items_at_path(path)
+            elif command_type == "search_browser":
+                response["result"] = self._search_browser(
+                    query=params.get("query", ""),
+                    category_type=params.get("category_type", "all"),
+                    max_results=params.get("max_results", 25),
+                    loadable_only=params.get("loadable_only", False),
+                )
+            elif command_type == "get_clip_notes":
+                track_index = params.get("track_index", 0)
+                clip_index = params.get("clip_index", 0)
+                response["result"] = self._get_clip_notes(track_index, clip_index)
+            elif command_type == "get_device_parameters":
+                response["result"] = self._get_device_parameters(
+                    params.get("track_index", 0),
+                    params.get("device_index", 0),
+                    params.get("track_type", "track"),
+                )
             # Read-only arrangement command – no main-thread scheduling required
             elif command_type == "get_arrangement_clips":
                 track_index = params.get("track_index", 0)
@@ -406,6 +511,38 @@ class AbletonMCP(ControlSurface):
             return result
         except Exception as e:
             self.log_message("Error getting session info: " + str(e))
+            raise
+
+    def _get_session_snapshot(self, include_return_tracks=False):
+        """Return session info plus detailed info for every track in one response."""
+        try:
+            snapshot = self._get_session_info()
+            snapshot["tracks"] = [
+                self._get_track_info(track_index)
+                for track_index in range(len(self._song.tracks))
+            ]
+            if include_return_tracks:
+                snapshot["return_tracks"] = [
+                    {
+                        "index": return_index,
+                        "name": return_track.name,
+                        "volume": return_track.mixer_device.volume.value,
+                        "panning": return_track.mixer_device.panning.value,
+                        "devices": [
+                            {
+                                "index": device_index,
+                                "name": device.name,
+                                "class_name": device.class_name,
+                                "type": self._get_device_type(device),
+                            }
+                            for device_index, device in enumerate(return_track.devices)
+                        ],
+                    }
+                    for return_index, return_track in enumerate(self._song.return_tracks)
+                ]
+            return snapshot
+        except Exception as e:
+            self.log_message("Error getting session snapshot: " + str(e))
             raise
     
     def _get_track_info(self, track_index):
@@ -581,9 +718,77 @@ class AbletonMCP(ControlSurface):
             self.log_message("Error creating audio clip: " + str(e))
             raise
 
-    def _add_notes_to_clip(self, track_index, clip_index, notes):
-        """Add MIDI notes to a clip"""
+    def _note_dicts_to_tuples(self, notes):
+        """Convert note dicts to Live's (pitch, start, duration, velocity, mute) tuples."""
+        live_notes = []
+        for note in notes:
+            pitch = note.get("pitch", note.get("note", 60))
+            live_notes.append((
+                pitch,
+                note.get("start_time", 0.0),
+                note.get("duration", 0.25),
+                note.get("velocity", 100),
+                note.get("mute", False),
+            ))
+        return live_notes
+
+    def _read_clip_note_tuples(self, clip):
+        """Read all MIDI notes from a clip as Live note tuples."""
+        if not getattr(clip, "is_midi_clip", False):
+            raise ValueError("Clip is not a MIDI clip")
+        return list(clip.get_notes(0, 0, clip.length, 128))
+
+    def _note_tuple_to_dict(self, note_tuple):
+        """Convert a Live note tuple to a JSON-friendly dict."""
+        return {
+            "pitch": note_tuple[0],
+            "start_time": note_tuple[1],
+            "duration": note_tuple[2],
+            "velocity": note_tuple[3],
+            "mute": note_tuple[4] if len(note_tuple) > 4 else False,
+        }
+
+    def _get_clip_notes(self, track_index, clip_index):
+        """Read MIDI notes from a Session-view clip slot."""
         try:
+            if track_index < 0 or track_index >= len(self._song.tracks):
+                raise IndexError("Track index out of range")
+
+            track = self._song.tracks[track_index]
+
+            if clip_index < 0 or clip_index >= len(track.clip_slots):
+                raise IndexError("Clip index out of range")
+
+            clip_slot = track.clip_slots[clip_index]
+
+            if not clip_slot.has_clip:
+                raise Exception("No clip in slot")
+
+            clip = clip_slot.clip
+            note_tuples = self._read_clip_note_tuples(clip)
+
+            return {
+                "track_index": track_index,
+                "clip_index": clip_index,
+                "clip_name": clip.name,
+                "note_count": len(note_tuples),
+                "notes": [self._note_tuple_to_dict(note) for note in note_tuples],
+            }
+        except Exception as e:
+            self.log_message("Error getting clip notes: " + str(e))
+            raise
+
+    def _add_notes_to_clip(self, track_index, clip_index, notes, mode="replace"):
+        """Add or replace MIDI notes in a clip.
+
+        mode:
+          - replace: overwrite all existing notes (default, legacy behaviour)
+          - append:  merge new notes with existing notes
+        """
+        try:
+            if mode not in ("replace", "append"):
+                raise ValueError("mode must be 'replace' or 'append'")
+
             if track_index < 0 or track_index >= len(self._song.tracks):
                 raise IndexError("Track index out of range")
             
@@ -598,23 +803,20 @@ class AbletonMCP(ControlSurface):
                 raise Exception("No clip in slot")
             
             clip = clip_slot.clip
-            
-            # Convert note data to Live's format
-            live_notes = []
-            for note in notes:
-                pitch = note.get("pitch", 60)
-                start_time = note.get("start_time", 0.0)
-                duration = note.get("duration", 0.25)
-                velocity = note.get("velocity", 100)
-                mute = note.get("mute", False)
-                
-                live_notes.append((pitch, start_time, duration, velocity, mute))
-            
-            # Add the notes
+            new_notes = self._note_dicts_to_tuples(notes)
+
+            if mode == "append":
+                existing_notes = self._read_clip_note_tuples(clip)
+                live_notes = existing_notes + new_notes
+            else:
+                live_notes = new_notes
+
             clip.set_notes(tuple(live_notes))
             
             result = {
-                "note_count": len(notes)
+                "mode": mode,
+                "notes_added": len(new_notes),
+                "note_count": len(live_notes),
             }
             return result
         except Exception as e:
@@ -736,6 +938,215 @@ class AbletonMCP(ControlSurface):
         except Exception as e:
             self.log_message("Error stopping playback: " + str(e))
             raise
+
+    # ── Mixer / device parameter implementations ────────────────────────────────
+
+    def _resolve_track(self, track_index, track_type="track"):
+        """Resolve a track, return track, or master track by type."""
+        track_type = (track_type or "track").lower()
+        if track_type == "master":
+            track = self._song.master_track
+            return track, "Master"
+        if track_type == "return":
+            if track_index < 0 or track_index >= len(self._song.return_tracks):
+                raise IndexError("Return track index out of range")
+            track = self._song.return_tracks[track_index]
+            return track, track.name
+        if track_index < 0 or track_index >= len(self._song.tracks):
+            raise IndexError("Track index out of range")
+        track = self._song.tracks[track_index]
+        return track, track.name
+
+    def _get_track_device(self, track_index, device_index, track_type="track"):
+        track, track_name = self._resolve_track(track_index, track_type)
+        if device_index < 0 or device_index >= len(track.devices):
+            raise IndexError("Device index out of range on track '%s'" % track_name)
+        return track, track_name, track.devices[device_index]
+
+    def _serialize_parameter(self, parameter, index):
+        return {
+            "index": index,
+            "name": parameter.name,
+            "value": parameter.value,
+            "min": parameter.min,
+            "max": parameter.max,
+            "is_enabled": parameter.is_enabled,
+            "is_quantized": parameter.is_quantized,
+        }
+
+    def _find_device_parameter(self, device, parameter):
+        """Find a device parameter by index (int) or name (str, case-insensitive)."""
+        if parameter is None:
+            raise ValueError("Parameter name or index is required")
+
+        if isinstance(parameter, bool):
+            raise ValueError("Parameter must be a name or index, not a boolean")
+
+        if isinstance(parameter, int):
+            parameter_index = parameter
+        elif isinstance(parameter, float):
+            if parameter != int(parameter):
+                raise ValueError("Parameter index must be an integer")
+            parameter_index = int(parameter)
+        else:
+            text = str(parameter).strip()
+            if text.isdigit() or (text.startswith("-") and text[1:].isdigit()):
+                parameter_index = int(text)
+            else:
+                lowered = text.lower()
+                for idx, param in enumerate(device.parameters):
+                    if param.name.lower() == lowered:
+                        return param, idx
+                available = [p.name for p in device.parameters[:20]]
+                suffix = ""
+                if len(device.parameters) > 20:
+                    suffix = " (showing first 20)"
+                raise ValueError(
+                    "Parameter '%s' not found on device '%s'. Available%s: %s"
+                    % (text, device.name, suffix, ", ".join(available))
+                )
+
+        if parameter_index < 0 or parameter_index >= len(device.parameters):
+            raise IndexError(
+                "Parameter index %d out of range (device has %d parameters)"
+                % (parameter_index, len(device.parameters))
+            )
+        return device.parameters[parameter_index], parameter_index
+
+    def _set_track_volume(self, track_index, volume, track_type="track"):
+        if volume is None:
+            raise ValueError("Volume value is required")
+        track, track_name = self._resolve_track(track_index, track_type)
+        volume_value = float(volume)
+        track.mixer_device.volume.value = volume_value
+        return {
+            "track_type": track_type,
+            "track_index": track_index,
+            "track_name": track_name,
+            "volume": track.mixer_device.volume.value,
+        }
+
+    def _set_track_pan(self, track_index, panning, track_type="track"):
+        if panning is None:
+            raise ValueError("Panning value is required")
+        track, track_name = self._resolve_track(track_index, track_type)
+        pan_value = float(panning)
+        track.mixer_device.panning.value = pan_value
+        return {
+            "track_type": track_type,
+            "track_index": track_index,
+            "track_name": track_name,
+            "panning": track.mixer_device.panning.value,
+        }
+
+    def _set_track_mute(self, track_index, mute, track_type="track"):
+        if mute is None:
+            raise ValueError("Mute value is required")
+        track, track_name = self._resolve_track(track_index, track_type)
+        track.mute = bool(mute)
+        return {
+            "track_type": track_type,
+            "track_index": track_index,
+            "track_name": track_name,
+            "mute": track.mute,
+        }
+
+    def _set_track_solo(self, track_index, solo, track_type="track"):
+        if solo is None:
+            raise ValueError("Solo value is required")
+        track, track_name = self._resolve_track(track_index, track_type)
+        track.solo = bool(solo)
+        return {
+            "track_type": track_type,
+            "track_index": track_index,
+            "track_name": track_name,
+            "solo": track.solo,
+        }
+
+    def _set_track_send(self, track_index, send_index, value):
+        if value is None:
+            raise ValueError("Send value is required")
+        track, track_name = self._resolve_track(track_index, "track")
+        sends = track.mixer_device.sends
+        if send_index < 0 or send_index >= len(sends):
+            raise IndexError("Send index out of range")
+        sends[send_index].value = float(value)
+        return {
+            "track_index": track_index,
+            "track_name": track_name,
+            "send_index": send_index,
+            "value": sends[send_index].value,
+        }
+
+    def _get_device_parameters(self, track_index, device_index, track_type="track"):
+        track, track_name, device = self._get_track_device(
+            track_index, device_index, track_type
+        )
+        parameters = [
+            self._serialize_parameter(param, idx)
+            for idx, param in enumerate(device.parameters)
+        ]
+        return {
+            "track_type": track_type,
+            "track_index": track_index,
+            "track_name": track_name,
+            "device_index": device_index,
+            "device_name": device.name,
+            "device_class": device.class_name,
+            "parameter_count": len(parameters),
+            "parameters": parameters,
+        }
+
+    def _set_device_parameter(self, track_index, device_index, parameter, value, track_type="track"):
+        if value is None:
+            raise ValueError("Parameter value is required")
+        track, track_name, device = self._get_track_device(
+            track_index, device_index, track_type
+        )
+        param, param_index = self._find_device_parameter(device, parameter)
+        param.value = float(value)
+        return {
+            "track_type": track_type,
+            "track_index": track_index,
+            "track_name": track_name,
+            "device_index": device_index,
+            "device_name": device.name,
+            "parameter_index": param_index,
+            "parameter_name": param.name,
+            "value": param.value,
+        }
+
+    def _set_device_parameters(self, track_index, device_index, parameters, track_type="track"):
+        if not parameters:
+            raise ValueError("At least one parameter update is required")
+        track, track_name, device = self._get_track_device(
+            track_index, device_index, track_type
+        )
+        updated = []
+        for entry in parameters:
+            if not isinstance(entry, dict):
+                raise ValueError("Each parameter update must be an object")
+            parameter_ref = entry.get("parameter", entry.get("name", entry.get("index")))
+            if parameter_ref is None:
+                raise ValueError("Each parameter update needs 'parameter', 'name', or 'index'")
+            if entry.get("value") is None:
+                raise ValueError("Each parameter update needs a 'value'")
+            param, param_index = self._find_device_parameter(device, parameter_ref)
+            param.value = float(entry["value"])
+            updated.append({
+                "parameter_index": param_index,
+                "parameter_name": param.name,
+                "value": param.value,
+            })
+        return {
+            "track_type": track_type,
+            "track_index": track_index,
+            "track_name": track_name,
+            "device_index": device_index,
+            "device_name": device.name,
+            "updated_count": len(updated),
+            "updated": updated,
+        }
     
     # ── Arrangement view implementations ──────────────────────────────────────
 
@@ -1072,6 +1483,106 @@ class AbletonMCP(ControlSurface):
         except:
             return "unknown"
     
+    def _get_browser_roots(self, category_type="all"):
+        """Return (name, item) pairs for browser roots to walk."""
+        app = self.application()
+        if not app:
+            raise RuntimeError("Could not access Live application")
+        if not hasattr(app, "browser") or app.browser is None:
+            raise RuntimeError("Browser is not available in the Live application")
+
+        browser = app.browser
+        browser_attrs = [attr for attr in dir(browser) if not attr.startswith("_")]
+        standard_roots = [
+            ("instruments", "instruments"),
+            ("sounds", "sounds"),
+            ("drums", "drums"),
+            ("audio_effects", "audio_effects"),
+            ("midi_effects", "midi_effects"),
+        ]
+        extra_roots = [
+            "plugins", "max_for_live", "user_library", "packs", "samples",
+        ]
+
+        roots = []
+        if category_type == "all":
+            selected = [name for name, _ in standard_roots] + extra_roots
+        else:
+            selected = [category_type]
+
+        for root_name, attr_name in standard_roots:
+            if root_name in selected and hasattr(browser, attr_name):
+                roots.append((root_name, getattr(browser, attr_name)))
+
+        for attr_name in extra_roots:
+            if attr_name in selected and hasattr(browser, attr_name):
+                try:
+                    roots.append((attr_name, getattr(browser, attr_name)))
+                except Exception as e:
+                    self.log_message(
+                        "Could not access browser.{0}: {1}".format(attr_name, str(e))
+                    )
+
+        if not roots and category_type != "all":
+            raise ValueError(
+                "Unknown or unavailable category: {0}. Available: {1}".format(
+                    category_type, ", ".join(browser_attrs)
+                )
+            )
+
+        return roots, browser_attrs
+
+    def _search_browser(self, query, category_type="all", max_results=25, loadable_only=False):
+        """Search Ableton's browser for items whose name contains the query."""
+        try:
+            query_lower = query.strip().lower()
+            if not query_lower:
+                raise ValueError("Search query is required")
+
+            max_results = max(1, min(int(max_results), 100))
+            roots, browser_attrs = self._get_browser_roots(category_type)
+            results = []
+
+            def walk(item, path_parts, depth=0):
+                if len(results) >= max_results or depth > 12:
+                    return
+
+                name = item.name if hasattr(item, "name") else "Unknown"
+                current_path = "/".join(path_parts)
+                is_loadable = hasattr(item, "is_loadable") and item.is_loadable
+                has_children = hasattr(item, "children") and bool(item.children)
+
+                if query_lower in name.lower():
+                    if not loadable_only or is_loadable:
+                        results.append({
+                            "name": name,
+                            "path": current_path,
+                            "uri": item.uri if hasattr(item, "uri") else None,
+                            "is_loadable": is_loadable,
+                            "is_folder": has_children,
+                        })
+
+                if has_children:
+                    for child in item.children:
+                        child_name = child.name if hasattr(child, "name") else "Unknown"
+                        walk(child, path_parts + [child_name], depth + 1)
+
+            for root_name, root_item in roots:
+                walk(root_item, [root_name])
+
+            return {
+                "query": query,
+                "category_type": category_type,
+                "result_count": len(results),
+                "max_results": max_results,
+                "loadable_only": loadable_only,
+                "available_categories": browser_attrs,
+                "results": results,
+            }
+        except Exception as e:
+            self.log_message("Error searching browser: " + str(e))
+            raise
+
     def get_browser_tree(self, category_type="all"):
         """
         Get a simplified tree of browser categories.
