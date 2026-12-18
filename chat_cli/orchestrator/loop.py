@@ -3,6 +3,7 @@
 import inspect
 import json
 import logging
+import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -12,7 +13,9 @@ from chat_cli.config import Settings
 from chat_cli.mcp.client import AbletonMcpClient
 from chat_cli.mcp.tool_filter import filter_tools_for_provider
 from chat_cli.mcp.tool_args import (
+    content_looks_like_simulated_tools,
     normalize_tool_arguments,
+    recover_tool_calls_from_content,
     validate_resolved_tool_name,
 )
 from chat_cli.mcp.tools import mcp_tools_to_definitions
@@ -29,9 +32,15 @@ from chat_cli.orchestrator.session_summary import (
     parse_session_snapshot,
     try_fast_answer,
 )
-from chat_cli.orchestrator.write_intent import WRITE_RETRY_NUDGE, is_write_intent
+from chat_cli.orchestrator.write_intent import (
+    NOTES_AFTER_CLIP_NUDGE,
+    WRITE_RETRY_NUDGE,
+    content_claims_action_completed,
+    is_write_intent,
+    needs_notes_after_clip,
+)
 from chat_cli.prompts.system import build_system_message
-from chat_cli.providers.base import ChatMessage, LLMProvider, ToolDefinition
+from chat_cli.providers.base import ChatMessage, LLMProvider, ToolCall, ToolDefinition
 from chat_cli.providers.factory import get_provider
 
 logger = logging.getLogger(__name__)
@@ -126,22 +135,38 @@ class AgentOrchestrator:
             await self._emit("llm_start", round=round_index)
             response = await self._provider.chat(messages, tool_definitions)
             await self._emit("llm_end", round=round_index)
-            assistant = response.message
-            messages.append(assistant)
+            assistant = _recover_assistant_tool_calls(response.message)
 
             if not assistant.tool_calls:
-                if not write_retry_done and is_write_intent(user_prompt):
+                should_retry = (
+                    not write_retry_done
+                    and not executed
+                    and (
+                        is_write_intent(user_prompt)
+                        or content_looks_like_simulated_tools(assistant.content)
+                        or content_claims_action_completed(assistant.content)
+                    )
+                )
+                if should_retry:
                     write_retry_done = True
                     logger.info(
-                        "Write intent detected without tool calls; nudging model (round %d)",
+                        "Write intent or simulated tools without executable calls; nudging (round %d)",
                         round_index,
                     )
+                    messages.append(assistant)
                     messages.append(
                         ChatMessage(role="user", content=WRITE_RETRY_NUDGE)
                     )
                     continue
 
+                messages.append(assistant)
                 final_answer = assistant.content.strip() or "(No text response from model)"
+                if not executed and content_claims_action_completed(final_answer):
+                    final_answer = (
+                        "⚠️ Aucun outil MCP n'a été exécuté — cette confirmation est "
+                        "probablement incorrecte. Vérifiez dans Ableton.\n\n"
+                        + final_answer
+                    )
                 await self._emit(
                     "assistant",
                     round=round_index,
@@ -153,6 +178,8 @@ class AgentOrchestrator:
                     tool_events=tool_events,
                     rounds=round_index,
                 )
+
+            messages.append(assistant)
 
             await self._emit(
                 "round_start",
@@ -190,7 +217,7 @@ class AgentOrchestrator:
                     event = {**event_base, "result": tool_result, "error": True}
                     tool_events.append(event)
                     await self._emit("tool_result", **event)
-                    self._print_tool_call(tool_name, tool_arguments=None)
+                    self._print_tool_call(tool_name, None)
                     self._print_tool_result(tool_result)
                     messages.append(
                         ChatMessage(
@@ -214,7 +241,7 @@ class AgentOrchestrator:
                     event = {**event_base, "result": tool_result, "error": True}
                     tool_events.append(event)
                     await self._emit("tool_result", **event)
-                    self._print_tool_call(tool_name, tool_arguments=None)
+                    self._print_tool_call(tool_name, None)
                     self._print_tool_result(tool_result)
                     messages.append(
                         ChatMessage(
@@ -270,6 +297,14 @@ class AgentOrchestrator:
                     )
                 )
 
+            if needs_notes_after_clip(user_prompt, executed, tool_events):
+                logger.info(
+                    "create_clip done without notes; nudging add_notes_to_clip (round %d)",
+                    round_index,
+                )
+                messages.append(ChatMessage(role="user", content=NOTES_AFTER_CLIP_NUDGE))
+                continue
+
         final_answer = "Stopped: maximum tool rounds reached without a final answer."
         await self._emit("assistant", content=final_answer, round=self._settings.max_tool_rounds)
         return AgentRunResult(
@@ -313,3 +348,28 @@ def _mcp_tools_to_provider_tools(mcp_tools: list) -> list[ToolDefinition]:
         for tool in mcp_tools
     ]
     return mcp_tools_to_definitions(adapters)
+
+
+def _recover_assistant_tool_calls(message: ChatMessage) -> ChatMessage:
+    """Promote bracket/JSON tool calls written in assistant text to real tool_calls."""
+    if message.tool_calls:
+        return message
+    recovered = recover_tool_calls_from_content(message.content)
+    if not recovered:
+        return message
+    logger.info(
+        "Recovered %d tool call(s) in orchestrator from assistant text",
+        len(recovered),
+    )
+    return ChatMessage(
+        role=message.role,
+        content=message.content,
+        tool_calls=[
+            ToolCall(
+                id=f"recovered_{index}_{uuid.uuid4().hex[:8]}",
+                name=call["name"],
+                arguments=call["arguments"],
+            )
+            for index, call in enumerate(recovered)
+        ],
+    )

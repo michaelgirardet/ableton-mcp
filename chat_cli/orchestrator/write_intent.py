@@ -18,6 +18,27 @@ _READ_QUESTION = re.compile(
     re.IGNORECASE,
 )
 
+_COMPLETION_CLAIM = re.compile(
+    r"\b("
+    r"added|created|loaded|set up|done|completed|successfully|"
+    r"has been|have been|a été|créé|ajouté|chargé|"
+    r"✅|✓"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_NOTE_INTENT = re.compile(
+    r"\b(accords?|notes?|mélodie|melodie|progression|chords?|motif|riff|mélodie)\b",
+    re.IGNORECASE,
+)
+
+NOTES_AFTER_CLIP_NUDGE = (
+    "Le clip MIDI vient d'être créé mais il est vide. Appelle add_notes_to_clip "
+    "maintenant sur le même track_index et clip_index avec les notes demandées. "
+    "Chaque note : pitch (0-127), start_time et duration en beats, velocity (ex. 100). "
+    "N'annonce pas que c'est terminé tant que add_notes_to_clip n'a pas réussi."
+)
+
 
 def is_write_intent(user_prompt: str) -> bool:
     """Return True when the user likely wants Ableton modified via tools."""
@@ -33,9 +54,41 @@ def is_write_intent(user_prompt: str) -> bool:
     return True
 
 
+def content_claims_action_completed(content: str) -> bool:
+    """Return True when the assistant claims it already performed an action."""
+    text = content.strip()
+    if not text:
+        return False
+    return bool(_COMPLETION_CLAIM.search(text))
+
+
+def user_requested_notes(user_prompt: str) -> bool:
+    """Return True when the user asked for MIDI notes, chords, or a melody."""
+    return bool(_NOTE_INTENT.search(user_prompt.strip()))
+
+
+def needs_notes_after_clip(
+    user_prompt: str,
+    executed: list[str],
+    tool_events: list[dict],
+) -> bool:
+    """Return True when create_clip succeeded but notes were never written."""
+    if "add_notes_to_clip" in executed:
+        return False
+    if not user_requested_notes(user_prompt):
+        return False
+    for event in reversed(tool_events):
+        if event.get("name") == "add_notes_to_clip":
+            return False
+        if event.get("name") == "create_clip" and not event.get("error"):
+            return True
+    return False
+
+
 WRITE_RETRY_NUDGE = (
-    "Tu dois EXÉCUTER la demande avec des appels d'outils MCP maintenant. "
-    "Ne réponds pas en texte seul. Commence par get_track_info ou get_session_snapshot, "
-    "puis enchaîne les outils listés (ex. search_browser, load_instrument_or_effect, "
-    "create_clip, add_notes_to_clip). N'invente pas d'outils comme search_presets."
+    "Tu dois EXÉCUTER la demande avec des appels d'outils MCP natifs maintenant. "
+    "Ne réponds pas en texte seul et n'écris pas de pseudo-appels comme "
+    '["search_browser", "Wavetable"]. Utilise les tool_calls du modèle. '
+    "Commence par get_track_info ou get_session_snapshot, puis search_browser, "
+    "puis load_instrument_or_effect avec le uri retourné."
 )
