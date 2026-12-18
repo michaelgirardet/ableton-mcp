@@ -1,218 +1,397 @@
-# AbletonMCP - Ableton Live Model Context Protocol Integration
-[![smithery badge](https://smithery.ai/badge/@ahujasid/ableton-mcp)](https://smithery.ai/server/@ahujasid/ableton-mcp)
+# Ableton MCP — Contrôlez Ableton Live avec l'IA
 
-AbletonMCP connects Ableton Live to Claude AI through the Model Context Protocol (MCP), allowing Claude to directly interact with and control Ableton Live. This integration enables prompt-assisted music production, end-to-end track creation, and Live session and arrangement manipulation.
+Fork personnalisé de [ableton-mcp](https://github.com/ahujasid/ableton-mcp) (MIT) par [michaelgirardet](https://github.com/michaelgirardet/ableton-mcp).
 
-### Join the Community
+Ce projet fait le lien entre **Ableton Live** et des assistants IA (Cursor, Claude, Ollama, etc.) via le **Model Context Protocol (MCP)**. Vous décrivez ce que vous voulez en langage naturel ; l'IA lit votre session Ableton et exécute des actions (pistes, clips, MIDI, tempo, browser…).
 
-Give feedback, get inspired, and build on top of the MCP: [Discord](https://discord.gg/3ZrMyGKnaU). Made by [Siddharth](https://x.com/sidahuj)
+> **Important** : intégration tierce, non officielle Ableton. Sauvegardez vos projets avant d'expérimenter.
 
-## Features
+---
 
-- **Two-way communication**: Connect Claude AI to Ableton Live through a socket-based server
-- **Track manipulation**: Create, modify, and manipulate MIDI and audio tracks
-- **Instrument and effect selection**: Claude can access and load the right instruments, effects and sounds from Ableton's library
-- **Clip creation**: Create and edit MIDI clips with notes
-- **Arrangement view composition**: Build full songs autonomously in Arrangement View, including sections like intro, buildup, drop, breakdown, and outro
-- **Session control**: Start and stop playback, fire clips, and control transport across Session View and Arrangement View
-- **Anonymous telemetry**: Usage tracking to help improve the tool (can be disabled)
+## Comment ça marche ?
 
-## Components
+```
+┌─────────────────┐     MCP (stdio)      ┌──────────────┐    socket JSON     ┌──────────────┐
+│  Client IA      │ ◄──────────────────► │ Serveur MCP  │ ◄────────────────► │ Ableton Live │
+│ Cursor / Claude │                      │ (Python)     │   localhost:9877   │ Remote Script│
+│ ou ableton-chat │                      └──────────────┘                    └──────────────┘
+└─────────────────┘
+```
 
-The system consists of two main components:
+1. **Ableton Live** tourne avec un script Python installé (Control Surface « AbletonMCP »).
+2. Ce script ouvre un **serveur socket** sur le port `9877` et exécute les commandes dans Live.
+3. Le **serveur MCP** (`MCP_Server/`) traduit les appels d'outils IA en commandes JSON.
+4. Votre **client IA** (Cursor, Claude ou `ableton-chat`) parle au serveur MCP.
 
-1. **Ableton Remote Script** (`Ableton_Remote_Script/__init__.py`): A MIDI Remote Script for Ableton Live that creates a socket server to receive and execute commands
-2. **MCP Server** (`server.py`): A Python server that implements the Model Context Protocol and connects to the Ableton Remote Script
+**Une seule instance** du serveur MCP doit tourner à la fois (Cursor *ou* Claude *ou* `ableton-chat`, pas plusieurs en parallèle).
 
-## Installation
+---
 
-### Installing via Smithery
+## Prérequis
 
-To install Ableton Live Integration for Claude Desktop automatically via [Smithery](https://smithery.ai/server/@ahujasid/ableton-mcp):
+| Élément | Version |
+|---------|---------|
+| Ableton Live | 10 ou plus récent (certaines fonctions nécessitent Live 11/12) |
+| Python | 3.10+ |
+| Gestionnaire de paquets | [uv](https://docs.astral.sh/uv/) recommandé, ou `pip` |
 
+**macOS — installer uv :**
 ```bash
-npx -y @smithery/cli install @ahujasid/ableton-mcp --client claude
-```
-
-### Prerequisites
-
-- Ableton Live 10 or newer
-- Python 3.8 or newer
-- [uv package manager](https://astral.sh/uv)
-
-If you're on Mac, please install uv as:
-```
 brew install uv
 ```
 
-Otherwise, install from [uv's official website][https://docs.astral.sh/uv/getting-started/installation/]
+---
 
-⚠️ Do not proceed before installing UV
+## Étape 1 — Installer le Remote Script dans Ableton (obligatoire)
 
-### Claude for Desktop Integration
+C'est l'étape la plus importante. Sans elle, rien ne fonctionne.
 
-[Follow along with the setup instructions video](https://youtu.be/iJWJqyVuPS8)
+### 1.1 Récupérer le fichier
 
-1. Go to Claude > Settings > Developer > Edit Config > claude_desktop_config.json to include the following:
+Depuis ce dépôt, vous avez besoin du dossier :
 
-```json
-{
-    "mcpServers": {
-        "AbletonMCP": {
-            "command": "uvx",
-            "args": [
-                "ableton-mcp"
-            ]
-        }
-    }
-}
+```
+AbletonMCP_Remote_Script/
+└── __init__.py
 ```
 
-### Cursor Integration
+### 1.2 Le copier au bon endroit
 
-Run ableton-mcp without installing it permanently through uvx. Go to Cursor Settings > MCP and paste this as a command:
+Créez un dossier nommé **`AbletonMCP`** dans le répertoire des Remote Scripts d'Ableton, puis placez-y `__init__.py`.
+
+**macOS** (essayez dans cet ordre) :
+
+| Méthode | Chemin |
+|---------|--------|
+| Dans l'app Ableton | `Applications/Ableton Live XX.app` → Clic droit → *Afficher le contenu du paquet* → `Contents/App-Resources/MIDI Remote Scripts/` |
+| Dossier utilisateur | `/Users/VOTRE_NOM/Library/Preferences/Ableton/Live XX/User Remote Scripts/` |
+
+**Windows** :
+
+| Méthode | Chemin |
+|---------|--------|
+| Préférences utilisateur | `C:\Users\VOTRE_NOM\AppData\Roaming\Ableton\Live x.x.x\Preferences\User Remote Scripts\` |
+| Installation système | `C:\ProgramData\Ableton\Live XX\Resources\MIDI Remote Scripts\` |
+
+Remplacez `XX` / `x.x.x` par votre version (ex. `12`, `11.3.25`).
+
+Structure finale attendue :
+
+```
+.../MIDI Remote Scripts/AbletonMCP/__init__.py
+```
+
+### 1.3 Activer le script dans Ableton
+
+1. **Fermez** Ableton s'il est ouvert (pour qu'il détecte le nouveau script).
+2. **Relancez** Ableton Live.
+3. Ouvrez **Preferences / Paramètres** → **Link, Tempo & MIDI**.
+4. Dans **Control Surface**, choisissez **`AbletonMCP`**.
+5. Laissez **Input** et **Output** sur **None**.
+
+### 1.4 Vérifier que ça fonctionne
+
+En bas de la fenêtre Ableton, vous devriez voir un message du type :
+
+```
+AbletonMCP: Listening on 127.0.0.1:9877
+```
+
+Si le message d'erreur apparaît à la place, redémarrez Ableton et vérifiez que le fichier est bien au bon chemin.
+
+> **Après chaque mise à jour** de ce dépôt qui touche `AbletonMCP_Remote_Script/__init__.py`, recopiez le fichier dans le dossier AbletonMCP d'Ableton.
+
+---
+
+## Étape 2 — Installer le serveur MCP (Python)
+
+Clonez ce dépôt et installez le package :
+
+```bash
+git clone https://github.com/michaelgirardet/ableton-mcp.git
+cd ableton-mcp
+
+# Avec uv (recommandé)
+uv sync
+
+# Ou avec pip
+pip install -e .
+```
+
+Pour le **chat CLI** avec Ollama (voir plus bas) :
+
+```bash
+uv sync --extra chat-cli
+# ou : pip install -e ".[chat-cli]"
+```
+
+---
+
+## Étape 3 — Choisir votre client IA
+
+### Option A — Cursor (recommandé pour développer)
+
+1. Ouvrez **Cursor Settings → MCP**.
+2. Ajoutez un serveur avec la commande :
 
 ```
 uvx ableton-mcp
 ```
 
-⚠️ Only run one instance of the MCP server (either on Cursor or Claude Desktop), not both
+Ou, depuis le dépôt cloné :
 
-### Installing the Ableton Remote Script
+```
+uv run ableton-mcp
+```
 
-[Follow along with the setup instructions video](https://youtu.be/iJWJqyVuPS8)
+3. Lancez **Ableton** avec le Control Surface AbletonMCP actif.
+4. Dans le chat Cursor, l'icône outils (marteau) doit lister les outils Ableton.
 
-1. Download the `AbletonMCP_Remote_Script/__init__.py` file from this repo
+**Exemple de config MCP (JSON) :**
 
-2. Copy the folder to Ableton's MIDI Remote Scripts directory. Different OS and versions have different locations. **One of these should work, you might have to look**:
+```json
+{
+  "mcpServers": {
+    "AbletonMCP": {
+      "command": "uv",
+      "args": ["run", "ableton-mcp"],
+      "cwd": "/chemin/vers/ableton-mcp",
+      "env": {
+        "ABLETON_MCP_DISABLE_TELEMETRY": "true"
+      }
+    }
+  }
+}
+```
 
-   **For macOS:**
-   - Method 1: Go to Applications > Right-click on Ableton Live app → Show Package Contents → Navigate to:
-     `Contents/App-Resources/MIDI Remote Scripts/`
-   - Method 2: If it's not there in the first method, use the direct path (replace XX with your version number):
-     `/Users/[Username]/Library/Preferences/Ableton/Live XX/User Remote Scripts`
-   
-   **For Windows:**
-   - Method 1:
-     C:\Users\[Username]\AppData\Roaming\Ableton\Live x.x.x\Preferences\User Remote Scripts 
-   - Method 2:
-     `C:\ProgramData\Ableton\Live XX\Resources\MIDI Remote Scripts\`
-   - Method 3:
-     `C:\Program Files\Ableton\Live XX\Resources\MIDI Remote Scripts\`
-   *Note: Replace XX with your Ableton version number (e.g., 10, 11, 12)*
+### Option B — Claude Desktop
 
-4. Create a folder called 'AbletonMCP' in the Remote Scripts directory and paste the downloaded '\_\_init\_\_.py' file
+1. Ouvrez `claude_desktop_config.json` (Settings → Developer → Edit Config).
+2. Ajoutez :
 
-3. Launch Ableton Live
+```json
+{
+  "mcpServers": {
+    "AbletonMCP": {
+      "command": "uvx",
+      "args": ["ableton-mcp"],
+      "env": {
+        "ABLETON_MCP_DISABLE_TELEMETRY": "true"
+      }
+    }
+  }
+}
+```
 
-4. Go to Settings/Preferences → Link, Tempo & MIDI
+3. Redémarrez Claude Desktop avec Ableton ouvert.
 
-5. In the Control Surface dropdown, select "AbletonMCP"
+### Option C — Chat CLI + Ollama (local, sans Cursor/Claude)
 
-6. Set Input and Output to "None"
+Idéal pour tester en local avec un LLM sur votre machine.
 
-## Usage
+**Prérequis supplémentaires :**
+- [Ollama](https://ollama.com/) installé et lancé
+- Un modèle avec tool calling, par ex. : `ollama pull llama3.1`
 
-### Starting the Connection
+```bash
+# Ableton ouvert + Control Surface AbletonMCP actif
+ableton-chat chat "Mets le tempo à 128 BPM"
 
-1. Ensure the Ableton Remote Script is loaded in Ableton Live
-2. Make sure the MCP server is configured in Claude Desktop or Cursor
-3. The connection should be established automatically when you interact with Claude
+# Mode interactif terminal
+ableton-chat repl
 
-### Using with Claude
+# Interface web locale (Phase 3)
+pip install -e ".[chat-ui]"
+ableton-chat ui
+# puis ouvrir http://127.0.0.1:8765
+```
 
-Once the config file has been set on Claude, and the remote script is running in Ableton, you will see a hammer icon with tools for the Ableton MCP.
+Variables utiles (session shell — perdues à la fermeture du terminal) :
 
-## Capabilities
+```bash
+export OLLAMA_MODEL=llama3.1
+export OLLAMA_BASE_URL=http://localhost:11434
+export ABLETON_MCP_DISABLE_TELEMETRY=true
+```
 
-- Get session and track information
-- Create and modify MIDI and audio tracks
-- Create full song arrangements from start to finish in Arrangement View
-- Create, edit, and trigger clips
-- Control playback
-- Load instruments and effects from Ableton's browser
-- Add notes to MIDI clips
-- Change tempo and other session parameters
+**Recommandé : fichier `.env`** à la racine du projet (lu automatiquement par `ableton-chat`) :
 
-## Example Commands
+```bash
+cp .env.example .env
+# puis éditez .env selon votre setup (Ollama local, tunnel SSH, etc.)
+```
 
-Here are some examples of what you can ask Claude to do:
+Exemple `.env` pour Ollama distant via tunnel SSH :
 
-- "Create an 80s synthwave track" [Demo](https://youtu.be/VH9g66e42XA)
-- "Create a Metro Boomin style hip-hop beat"
-- "Create a full arrangement with an intro, buildup, drop, breakdown, and outro"
-- "Create a new MIDI track with a synth bass instrument"
-- "Add reverb to my drums"
-- "Create a 4-bar MIDI clip with a simple melody"
-- "Get information about the current Ableton session"
-- "Load a 808 drum rack into the selected track"
-- "Add a jazz chord progression to the clip in track 1"
-- "Set the tempo to 120 BPM"
-- "Play the clip in track 2"
+```bash
+OLLAMA_BASE_URL=http://localhost:11434
+OLLAMA_MODEL=qwen3-coder:30b-a3b-q4_K_M
+ABLETON_MCP_DISABLE_TELEMETRY=true
+```
 
+---
 
-## Troubleshooting
+## Fonctionnalités
 
-- **Connection issues**: Make sure the Ableton Remote Script is loaded, and the MCP server is configured on Claude
-- **Timeout errors**: Try simplifying your requests or breaking them into smaller steps
-- **Have you tried turning it off and on again?**: If you're still having connection errors, try restarting both Claude and Ableton Live
+### Contrôle Ableton (outils MCP)
 
-## Technical Details
+- Lecture de session : `get_session_info`, `get_session_snapshot`, `get_track_info`
+- Pistes et clips : création MIDI, ajout de notes, lecture/arrêt de clips
+- Browser : `search_browser`, `get_browser_tree`, chargement d'instruments/effets
+- Mixage : volume, pan, mute, solo, sends ; lecture/réglage des paramètres de devices (EQ, compresseur, Utility…)
+- Arrangement : duplication Session → Arrangement, déplacement du playhead
+- Transport : lecture, stop, tempo
 
-### Communication Protocol
+### Améliorations de ce fork
 
-The system uses a simple JSON-based protocol over TCP sockets:
+| Fonctionnalité | Description |
+|----------------|-------------|
+| `get_session_snapshot` | Toute la session en un seul appel (moins de latence pour l'IA) |
+| `search_browser` | Recherche par nom dans la bibliothèque Ableton |
+| `get_clip_notes` | Lire les notes MIDI existantes avant modification |
+| Outils mixage / effets | Volume, pan, mute, solo, sends ; `get_device_parameters`, `set_device_parameter(s)` |
+| Notes `append` | `add_notes_to_clip` avec `mode="append"` pour ne pas écraser le MIDI |
+| Sécurité socket | Écoute sur `127.0.0.1` par défaut (plus d'exposition réseau large) |
+| Auth optionnelle | Token partagé via `ABLETON_AUTH_TOKEN` ou `auth_token.txt` |
+| `ableton-chat` | CLI Ollama + boucle agent MCP (Phase 2 du projet) |
+| Base de connaissances | Fiches Ableton originales (`knowledge/`) injectées dans le contexte agent + UI |
 
-- Commands are sent as JSON objects with a `type` and optional `params`
-- Responses are JSON objects with a `status` and `result` or `message`
+### Base de connaissances Ableton
 
-### Limitations & Security Considerations
+Le dossier `knowledge/` contient des fiches originales (devices, concepts, recettes).
+L'agent les injecte automatiquement selon les devices de la session et les mots-clés du prompt.
+L'UI web affiche les devices par piste et des suggestions de prompts.
 
-- Creating complex musical arrangements might need to be broken down into smaller steps
-- The tool is designed to work with Ableton's default devices and browser items
-- Always save your work before extensive experimentation
+Le manuel Ableton n'est **pas** inclus : il est protégé par le droit d'auteur.
+Pour un usage local privé, place une conversion Markdown dans `knowledge/sources/`
+(ignoré par git) puis :
 
-## Contributing
+```bash
+python scripts/extract_knowledge.py
+```
 
-Contributions are welcome! Please feel free to submit a Pull Request.
+Les extraits locaux vont dans `knowledge/local/` et ne doivent pas être publiés.
 
-## Telemetry
+---
 
-AbletonMCP collects anonymous usage data to help improve the tool. This includes:
-- Tool usage statistics (which features are used)
-- Session information (for daily/monthly active user counts)
-- Error rates and performance metrics
+## Exemples de prompts
 
-No personal information, project names, or audio content is collected.
+- « Donne-moi un résumé de la session Ableton actuelle »
+- « Crée une piste MIDI et charge un synthé bass depuis le browser »
+- « Crée un clip de 4 mesures avec une progression jazz en Do mineur »
+- « Passe le tempo à 124 BPM et lance la lecture »
+- « Cherche "808" dans le browser et charge le premier kit trouvé »
+- « Baisse le volume de la basse à 0.6 et mets la piste drums en solo »
+- « Charge un EQ Eight sur la piste 1 et coupe les basses en dessous de 80 Hz »
+- « Duplique le clip de la piste 1 vers l'arrangement à la mesure 17 »
 
-### Opting Out
+---
 
-To disable telemetry, set one of these environment variables before starting the MCP server:
+## Sécurité (optionnel)
+
+Par défaut, le Remote Script n'écoute que **localhost** (`127.0.0.1:9877`).
+
+Pour activer une authentification par token :
+
+1. **Côté Ableton** — créez `auth_token.txt` dans le dossier `AbletonMCP` du Remote Script :
+   ```
+   mon-secret-partagé
+   ```
+
+2. **Côté client MCP / CLI** — définissez la même valeur :
+   ```bash
+   export ABLETON_AUTH_TOKEN="mon-secret-partagé"
+   ```
+
+Pour écouter sur une autre interface (déconseillé sauf besoin précis) :
+```bash
+export ABLETON_BIND_HOST=0.0.0.0
+```
+
+---
+
+## Dépannage
+
+### « Could not connect to Ableton » / erreur de connexion
+
+| Cause probable | Solution |
+|----------------|----------|
+| Ableton fermé | Ouvrir Ableton Live |
+| Script non chargé | Vérifier Control Surface = **AbletonMCP** dans les préférences MIDI |
+| Fichier mal installé | Vérifier `.../AbletonMCP/__init__.py` et **redémarrer** Ableton |
+| Port occupé | Fermer l'autre client MCP (Cursor *ou* Claude *ou* `ableton-chat`) |
+| Script pas à jour | Recopier `__init__.py` depuis ce dépôt |
+
+### Timeouts / l'IA abandonne en cours de route
+
+- Simplifiez la demande (« crée une piste » plutôt que « compose un album »).
+- Vérifiez qu'Ableton ne demande pas de dialogue modal (fenêtre bloquante).
+- Les imports audio (`create_audio_clip`) peuvent prendre plus de 60 s sur gros fichiers.
+
+### Le chat CLI Ollama n'appelle pas les bons outils
+
+- Utilisez un modèle récent avec tool calling (`llama3.1`, `qwen2.5`, etc.).
+- Vérifiez qu'Ollama tourne : `curl http://localhost:11434/api/tags`
+
+### Télémétrie
+
+Dans ce fork, la télémétrie est **désactivée par défaut**.
+Pour l'activer, copiez `MCP_Server/config.example.py` vers `MCP_Server/config.py`
+(fichier ignoré par git) et renseignez vos identifiants. Ne committez jamais `config.py`.
+
+Pour forcer la désactivation :
 
 ```bash
 export ABLETON_MCP_DISABLE_TELEMETRY=true
 ```
 
-Or use any of these alternatives:
-- `DISABLE_TELEMETRY=true`
-- `MCP_DISABLE_TELEMETRY=true`
+---
 
-For Claude Desktop, add the environment variable to your config:
+## Structure du projet
 
-```json
-{
-    "mcpServers": {
-        "AbletonMCP": {
-            "command": "uvx",
-            "args": ["ableton-mcp"],
-            "env": {
-                "ABLETON_MCP_DISABLE_TELEMETRY": "true"
-            }
-        }
-    }
-}
 ```
+ableton-mcp/
+├── AbletonMCP_Remote_Script/   # Script à installer dans Ableton
+├── MCP_Server/                 # Serveur MCP (FastMCP)
+├── chat_cli/                   # CLI chat Ollama + orchestration MCP
+├── knowledge/                  # Fiches originales pour l'agent
+└── tests/                      # Tests unitaires
+```
+
+---
+
+## Développement
+
+```bash
+# Tests du chat CLI
+pytest tests/chat_cli -q
+
+# Lancer le serveur MCP manuellement
+uv run ableton-mcp
+```
+
+Branches principales : `main`, `dev`, fonctionnalités sur `feat/*`.
+
+---
+
+## Limites connues
+
+- Pas d'API officielle Ableton — dépend du mécanisme Control Surface.
+- L'IA ne **entend** pas votre musique (pas de retour audio vers le modèle).
+- Qualité musicale = qualité du **modèle LLM** + clarté de vos prompts.
+- `create_audio_clip` nécessite **Live 12.0.5+**.
+
+---
+
+## Crédits et licence
+
+- Projet original : [Siddharth Ahuja](https://github.com/ahujasid/ableton-mcp) — licence **MIT**
+- Fork et extensions : [michaelgirardet](https://github.com/michaelgirardet)
+
+Vous pouvez fork, modifier et utiliser ce projet librement sous licence MIT (conservez la notice de copyright originale).
+
+---
 
 ## Disclaimer
 
-This is a third-party integration and not made by Ableton.
+Intégration tierce non affiliée à Ableton AG. Utilisez à vos risques sur des projets importants — **sauvegardez souvent**.
