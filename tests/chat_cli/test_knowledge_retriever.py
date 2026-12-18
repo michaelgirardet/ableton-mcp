@@ -92,3 +92,21 @@ def test_knowledge_index_exists() -> None:
     assert "Eq8" in data["devices"]
     assert len(data["recipes"]) >= 4
     assert "recipe_docs" in data
+
+
+def test_public_knowledge_excludes_copyrighted_manual() -> None:
+    knowledge_root = Path(__file__).resolve().parents[2] / "knowledge"
+    public_docs = list((knowledge_root / "devices").glob("*.md")) + list(
+        (knowledge_root / "concepts").glob("*.md")
+    )
+    assert public_docs
+    forbidden_snippets = (
+        "The Reverb Effect",
+        "The EQ Eight Effect",
+        "Reference Manual by",
+    )
+    for path in public_docs:
+        text = path.read_text(encoding="utf-8")
+        for snippet in forbidden_snippets:
+            assert snippet not in text, f"{path.name} still contains copyrighted manual text"
+    assert not (knowledge_root / "extraction-manifest.json").exists()

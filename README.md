@@ -256,7 +256,7 @@ ABLETON_MCP_DISABLE_TELEMETRY=true
 | Sécurité socket | Écoute sur `127.0.0.1` par défaut (plus d'exposition réseau large) |
 | Auth optionnelle | Token partagé via `ABLETON_AUTH_TOKEN` ou `auth_token.txt` |
 | `ableton-chat` | CLI Ollama + boucle agent MCP (Phase 2 du projet) |
-| Base de connaissances | Manuel Live 12 indexé (`knowledge/`) injecté dans le contexte agent + UI |
+| Base de connaissances | Fiches Ableton originales (`knowledge/`) injectées dans le contexte agent + UI |
 | Scènes Session | `get_scenes`, `fire_scene`, `set_scene_name` |
 | Piste audio | `create_audio_track` |
 | Plans de composition | Plan multi-étapes automatique pour les demandes « compose / drop / morceau » |
@@ -265,15 +265,19 @@ ABLETON_MCP_DISABLE_TELEMETRY=true
 
 ### Base de connaissances Ableton
 
-Le dossier `knowledge/` contient des extraits du manuel Live 12 (devices, concepts, recettes).
+Le dossier `knowledge/` contient des fiches originales (devices, concepts, recettes).
 L'agent les injecte automatiquement selon les devices de la session et les mots-clés du prompt.
 L'UI web affiche les devices par piste et des suggestions de prompts.
 
-Pour régénérer les extraits après mise à jour du manuel :
+Le manuel Ableton n'est **pas** inclus : il est protégé par le droit d'auteur.
+Pour un usage local privé, place une conversion Markdown dans `knowledge/sources/`
+(ignoré par git) puis :
 
 ```bash
 python scripts/extract_knowledge.py
 ```
+
+Les extraits locaux vont dans `knowledge/local/` et ne doivent pas être publiés.
 
 ### Modes agent et paroles
 
@@ -356,7 +360,11 @@ export ABLETON_BIND_HOST=0.0.0.0
 
 ### Télémétrie
 
-La télémétrie anonyme du projet original peut être désactivée :
+Dans ce fork, la télémétrie est **désactivée par défaut**.
+Pour l'activer, copiez `MCP_Server/config.example.py` vers `MCP_Server/config.py`
+(fichier ignoré par git) et renseignez vos identifiants. Ne committez jamais `config.py`.
+
+Pour forcer la désactivation :
 
 ```bash
 export ABLETON_MCP_DISABLE_TELEMETRY=true
@@ -371,6 +379,7 @@ ableton-mcp/
 ├── AbletonMCP_Remote_Script/   # Script à installer dans Ableton
 ├── MCP_Server/                 # Serveur MCP (FastMCP)
 ├── chat_cli/                   # CLI chat Ollama + orchestration MCP
+├── knowledge/                  # Fiches originales pour l'agent
 └── tests/                      # Tests unitaires
 ```
 

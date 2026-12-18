@@ -22,7 +22,8 @@ def _load_index() -> dict[str, Any]:
 
 @lru_cache(maxsize=128)
 def _read_doc(relative_path: str) -> str:
-    path = _KNOWLEDGE_ROOT / relative_path
+    local_path = _KNOWLEDGE_ROOT / "local" / relative_path
+    path = local_path if local_path.exists() else _KNOWLEDGE_ROOT / relative_path
     if not path.exists():
         return ""
     return path.read_text(encoding="utf-8").strip()
