@@ -8,9 +8,14 @@ from typing import Any
 import httpx
 
 from chat_cli.mcp.tool_args import (
-    extract_tool_calls_from_content,
+    is_plausible_tool_name,
     normalize_tool_arguments,
+    recover_tool_calls_from_content,
+    resolve_tool_name,
+    sanitize_tool_name,
+    strip_model_tokens,
 )
+from chat_cli.providers.ollama_errors import raise_if_connection_error
 from chat_cli.providers.base import (
     ChatMessage,
     ChatResponse,
@@ -30,10 +35,12 @@ class OllamaProvider(LLMProvider):
         base_url: str,
         model: str,
         timeout_seconds: float = 120.0,
+        temperature: float = 0.0,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._model = model
         self._timeout = timeout_seconds
+        self._temperature = temperature
 
     async def chat(
         self,
@@ -47,9 +54,14 @@ class OllamaProvider(LLMProvider):
         }
         if tools:
             payload["tools"] = [_serialize_tool(tool) for tool in tools]
+        payload["options"] = {"temperature": self._temperature}
 
         async with httpx.AsyncClient(timeout=self._timeout) as client:
-            response = await client.post(f"{self._base_url}/api/chat", json=payload)
+            try:
+                response = await client.post(f"{self._base_url}/api/chat", json=payload)
+            except httpx.HTTPError as exc:
+                raise_if_connection_error(self._base_url, exc)
+                raise
             if response.is_error:
                 detail = _extract_ollama_error(response)
                 logger.error("Ollama /api/chat failed: %s", detail)
@@ -61,7 +73,7 @@ class OllamaProvider(LLMProvider):
             data = response.json()
 
         message_data = data.get("message", {})
-        content = message_data.get("content", "") or ""
+        content = strip_model_tokens(message_data.get("content", "") or "")
         tool_calls = _parse_tool_calls(message_data.get("tool_calls", []))
         if not tool_calls and content:
             tool_calls = _parse_tool_calls_from_content(content)
@@ -123,27 +135,30 @@ def _parse_tool_calls(raw_calls: list[dict[str, Any]]) -> list[ToolCall]:
     parsed: list[ToolCall] = []
     for index, call in enumerate(raw_calls):
         function = call.get("function", {})
-        name = function.get("name", "")
+        raw_name = function.get("name", "")
+        name = sanitize_tool_name(raw_name)
+        if not name or not is_plausible_tool_name(name):
+            logger.warning("Skipping malformed tool name: %r", raw_name)
+            continue
         arguments = _parse_arguments(function.get("arguments", {}))
         call_id = call.get("id") or f"call_{index}_{uuid.uuid4().hex[:8]}"
-        if not name:
-            logger.warning("Skipping tool call without name: %s", call)
+        try:
+            arguments = normalize_tool_arguments(name, arguments)
+        except ValueError as exc:
+            logger.warning("Skipping tool call %s with invalid args: %s", name, exc)
             continue
-        arguments = normalize_tool_arguments(name, arguments)
-        parsed.append(ToolCall(id=call_id, name=name, arguments=arguments))
+        parsed.append(ToolCall(id=call_id, name=resolve_tool_name(name), arguments=arguments))
     return parsed
 
 
 def _parse_tool_calls_from_content(content: str) -> list[ToolCall]:
     parsed: list[ToolCall] = []
-    for index, call in enumerate(extract_tool_calls_from_content(content)):
-        name = call["name"]
-        arguments = normalize_tool_arguments(name, call["arguments"])
+    for index, call in enumerate(recover_tool_calls_from_content(content)):
         parsed.append(
             ToolCall(
                 id=f"content_{index}_{uuid.uuid4().hex[:8]}",
-                name=name,
-                arguments=arguments,
+                name=call["name"],
+                arguments=call["arguments"],
             )
         )
     if parsed:

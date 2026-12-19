@@ -31,6 +31,48 @@ def test_parse_tool_calls_assigns_ids() -> None:
     assert calls[0].id
 
 
+def test_parse_tool_calls_skips_harmony_malformed_names() -> None:
+    calls = _parse_tool_calls(
+        [
+            {
+                "function": {
+                    "name": "assistant<|channel|>commentary",
+                    "arguments": {"track_index": 0},
+                }
+            },
+            {
+                "function": {
+                    "name": "search_browser",
+                    "arguments": {"query": "Wavetable"},
+                }
+            },
+        ]
+    )
+    assert len(calls) == 1
+    assert calls[0].name == "search_browser"
+
+
+def test_parse_tool_calls_skips_load_without_uri() -> None:
+    calls = _parse_tool_calls(
+        [
+            {
+                "function": {
+                    "name": "load_instrument_or_effect",
+                    "arguments": {"track_index": 0, "device_name": "Wavetable"},
+                }
+            },
+            {
+                "function": {
+                    "name": "get_track_info",
+                    "arguments": {"track_index": 0},
+                }
+            },
+        ]
+    )
+    assert len(calls) == 1
+    assert calls[0].name == "get_track_info"
+
+
 def test_parse_tool_calls_coerces_string_notes() -> None:
     calls = _parse_tool_calls(
         [

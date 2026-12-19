@@ -124,38 +124,72 @@
       "display_name": "Scale Awareness",
       "doc": "concepts/scale-awareness.md",
       "aliases": ["scale", "gamme", "tonalité", "mineur", "majeur", "accord", "chord", "progression"]
+    },
+    "session": {
+      "display_name": "Session View",
+      "doc": "concepts/session-view.md",
+      "aliases": ["scene", "scène", "session", "launch", "intro", "drop", "break"]
+    }
+  },
+  "recipe_docs": {
+    "techno-drop": {
+      "doc": "recipes/techno-drop.md",
+      "modes": ["compose", "auto"],
+      "aliases": ["techno", "drop", "128", "drums", "bass"]
+    },
+    "pop-progression": {
+      "doc": "recipes/pop-progression.md",
+      "modes": ["compose", "auto"],
+      "aliases": ["pop", "progression", "accord", "chord", "piano"]
+    },
+    "voice-mix": {
+      "doc": "recipes/voice-mix.md",
+      "modes": ["mix", "auto"],
+      "aliases": ["voix", "voice", "vocal", "mix"]
     }
   },
   "recipes": [
     {
       "label": "Couper les basses (EQ)",
       "prompt": "Sur la piste basse, utilise get_device_parameters puis règle un EQ Eight pour couper sous 80 Hz.",
-      "tags": ["eq", "bass", "mix", "basse"]
+      "tags": ["eq", "bass", "mix", "basse"],
+      "modes": ["mix", "auto"]
     },
     {
       "label": "Compression voix",
       "prompt": "Sur la piste voix, ajuste le Compressor : threshold, ratio et makeup pour une voix plus présente.",
-      "tags": ["compressor", "voice", "voix", "mix"]
+      "tags": ["compressor", "voice", "voix", "mix"],
+      "modes": ["mix", "auto"]
     },
     {
       "label": "Reverb sur return",
       "prompt": "Augmente le send reverb des pistes principales vers le return reverb pour plus d'espace.",
-      "tags": ["reverb", "send", "mix"]
+      "tags": ["reverb", "send", "mix"],
+      "modes": ["mix", "auto"]
     },
     {
       "label": "Créer piste MIDI + synthé",
       "prompt": "Crée une piste MIDI, charge un synthé depuis le browser, et crée un clip de 4 mesures.",
-      "tags": ["midi", "track", "synth"]
+      "tags": ["midi", "track", "synth"],
+      "modes": ["compose", "auto"]
     },
     {
       "label": "Progression pop Do majeur",
       "prompt": "Crée une progression d'accords pop en Do majeur sur 4 mesures (piano ou pads).",
-      "tags": ["chord", "progression", "midi", "pop"]
+      "tags": ["chord", "progression", "midi", "pop"],
+      "modes": ["compose", "auto"]
+    },
+    {
+      "label": "Drop techno 128",
+      "prompt": "Crée un drop techno 4 mesures à 128 BPM : drums, basse, lead, puis lance la scène.",
+      "tags": ["techno", "compose", "drop", "scene"],
+      "modes": ["compose", "auto"]
     },
     {
       "label": "Résumé session",
       "prompt": "Donne un résumé détaillé de la session Ableton actuelle.",
-      "tags": ["session", "info"]
+      "tags": ["session", "info"],
+      "modes": ["auto", "compose", "mix", "lyrics"]
     }
   ]
 }

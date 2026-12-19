@@ -21,6 +21,7 @@ from chat_cli.orchestrator.events import AgentEvent
 from chat_cli.orchestrator.loop import AgentOrchestrator
 from chat_cli.orchestrator.session_summary import parse_session_snapshot
 from chat_cli.providers.base import ChatMessage
+from chat_cli.providers.ollama_errors import format_ollama_runtime_error
 
 logger = logging.getLogger(__name__)
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -120,6 +121,12 @@ async def api_session() -> dict[str, Any]:
         return {"raw": snapshot}
 
     data["tracks_detail"] = format_track_devices_for_ui(data)
+    try:
+        scenes_raw = await mcp_client.call_tool("get_scenes", {})
+        if not scenes_raw.startswith("Error"):
+            data["scenes"] = json.loads(scenes_raw)
+    except Exception as exc:
+        logger.warning("Could not load scenes: %s", exc)
     return data
 
 
@@ -127,6 +134,7 @@ async def api_session() -> dict[str, Any]:
 async def api_suggestions() -> dict[str, Any]:
     mcp_client = state.mcp_client
     snapshot = None
+    settings = state.settings or Settings()
     if mcp_client is not None:
         try:
             raw = await mcp_client.get_session_snapshot()
@@ -134,7 +142,10 @@ async def api_suggestions() -> dict[str, Any]:
                 snapshot = parse_session_snapshot(raw)
         except Exception as exc:
             logger.warning("Could not load session for suggestions: %s", exc)
-    return {"suggestions": list_suggestions(snapshot)}
+    return {
+        "suggestions": list_suggestions(snapshot, mode=settings.chat_mode),
+        "mode": settings.chat_mode,
+    }
 
 
 @app.post("/api/chat")
@@ -196,7 +207,12 @@ async def api_chat_stream(request: ChatRequest) -> StreamingResponse:
             )
         except Exception as exc:
             logger.exception("Chat stream failed")
-            await queue.put(AgentEvent(type="error", data={"message": str(exc)}))
+            await queue.put(
+                AgentEvent(
+                    type="error",
+                    data={"message": format_ollama_runtime_error(str(exc))},
+                )
+            )
         finally:
             await queue.put(None)
 
