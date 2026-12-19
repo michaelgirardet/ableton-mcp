@@ -2,6 +2,7 @@ const messagesEl = document.getElementById("messages");
 const toolLogEl = document.getElementById("tool-log");
 const sessionPreviewEl = document.getElementById("session-preview");
 const sessionTracksEl = document.getElementById("session-tracks");
+const sessionScenesEl = document.getElementById("session-scenes");
 const sessionTagsEl = document.getElementById("session-tags");
 const suggestionsEl = document.getElementById("suggestions");
 const statusBarEl = document.getElementById("status-bar");
@@ -14,6 +15,21 @@ const refreshSessionBtn = document.getElementById("refresh-session-btn");
 
 /** @type {{role: string, content: string}[]} */
 let conversationHistory = [];
+let lastPlanKey = null;
+
+function formatUserError(message) {
+  const text = String(message || "");
+  if (/Error in input stream/i.test(text)) {
+    return (
+      "Erreur Ollama : le flux a été interrompu (timeout, crash du modèle ou connexion instable). " +
+      "Réessayez ou choisissez un modèle plus léger."
+    );
+  }
+  if (/Impossible de joindre Ollama/i.test(text)) {
+    return text;
+  }
+  return text;
+}
 
 function createTag(label, variant) {
   const tag = document.createElement("span");
@@ -22,9 +38,9 @@ function createTag(label, variant) {
   return tag;
 }
 
-function appendMessage(role, content) {
+function appendMessage(role, content, extraClass = "") {
   const wrapper = document.createElement("article");
-  wrapper.className = `message ${role}`;
+  wrapper.className = `message ${role}${extraClass ? ` ${extraClass}` : ""}`;
 
   const meta = document.createElement("div");
   meta.className = "message-meta";
@@ -122,6 +138,22 @@ function renderSessionTracks(tracksDetail) {
   }
 }
 
+function renderSessionScenes(scenesData) {
+  sessionScenesEl.replaceChildren();
+  if (!scenesData || !Array.isArray(scenesData.scenes)) {
+    return;
+  }
+  for (const scene of scenesData.scenes.slice(0, 6)) {
+    const row = document.createElement("div");
+    row.className = "session-scene";
+    const clipCount = Array.isArray(scene.track_clips)
+      ? scene.track_clips.filter((track) => track.has_clip).length
+      : 0;
+    row.textContent = `[${scene.index}] ${scene.name || "Scene"} — ${clipCount} clip(s)`;
+    sessionScenesEl.append(row);
+  }
+}
+
 function formatSessionSummary(session) {
   const lines = [
     `Tempo: ${session.tempo} BPM`,
@@ -168,6 +200,7 @@ async function loadSession() {
   sessionPreviewEl.textContent = "Chargement…";
   sessionTagsEl.replaceChildren();
   sessionTracksEl.replaceChildren();
+  sessionScenesEl.replaceChildren();
   try {
     const response = await fetch("/api/session");
     if (!response.ok) {
@@ -177,6 +210,7 @@ async function loadSession() {
     const session = await response.json();
     renderSessionTags(session);
     renderSessionTracks(session.tracks_detail);
+    renderSessionScenes(session.scenes);
     sessionPreviewEl.textContent = formatSessionSummary(session);
     await loadSuggestions();
   } catch (error) {
@@ -234,6 +268,15 @@ async function streamChat(message) {
 
 function handleStreamEvent(payload) {
   const { type, data } = payload;
+  if (type === "plan") {
+    const key = JSON.stringify(data.plan ?? data.markdown ?? "");
+    if (key === lastPlanKey) {
+      return;
+    }
+    lastPlanKey = key;
+    appendMessage("assistant", data.markdown || JSON.stringify(data.plan, null, 2), "plan-message");
+    return;
+  }
   if (type === "tool_call") {
     appendToolLog(
       data.name,
@@ -267,7 +310,7 @@ chatForm.addEventListener("submit", async (event) => {
     appendMessage("assistant", answer);
     conversationHistory.push({ role: "assistant", content: answer });
   } catch (error) {
-    appendMessage("assistant", `Erreur: ${error.message || error}`);
+    appendMessage("assistant", `Erreur: ${formatUserError(error.message || error)}`);
   } finally {
     setBusy(false);
     promptInput.focus();
@@ -276,6 +319,7 @@ chatForm.addEventListener("submit", async (event) => {
 
 clearBtn.addEventListener("click", () => {
   conversationHistory = [];
+  lastPlanKey = null;
   messagesEl.innerHTML = "";
   toolLogEl.innerHTML = "";
 });

@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from pathlib import Path
 
 import typer
 from rich.console import Console
@@ -43,21 +44,53 @@ def ui_command(
 @app.command("chat")
 def chat_command(
     prompt: str = typer.Argument(..., help="User prompt sent to the LLM"),
+    mode: str | None = typer.Option(None, "--mode", help="Agent mode: auto, compose, mix, lyrics"),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Enable debug logging"),
 ) -> None:
     """Run a single prompt through the LLM + MCP agent loop."""
     setup_logging(verbose=verbose)
     settings = Settings()
+    if mode:
+        settings = settings.model_copy(update={"chat_mode": mode})
     asyncio.run(_run_single_prompt(settings, prompt))
+
+
+@app.command("lyrics")
+def lyrics_command(
+    theme: str = typer.Argument(..., help="Song theme or subject"),
+    genre: str | None = typer.Option(None, "--genre", "-g", help="Musical genre hint"),
+    output: Path | None = typer.Option(None, "--output", "-o", help="Output .txt file path"),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Enable debug logging"),
+) -> None:
+    """Generate structured song lyrics (text only, no TTS)."""
+    from chat_cli.lyrics.generator import generate_lyrics, save_lyrics
+
+    setup_logging(verbose=verbose)
+    settings = Settings()
+    try:
+        text = asyncio.run(generate_lyrics(settings, theme, genre))
+    except RuntimeError as exc:
+        console.print(f"[bold red]Erreur[/bold red]: {exc}")
+        raise typer.Exit(code=1) from exc
+    out_path = output or (settings.project_root / "lyrics_output.txt")
+    saved = save_lyrics(text, out_path)
+    console.print(Panel(text, title="Paroles", border_style="magenta"))
+    console.print(f"[dim]Enregistré dans {saved}[/dim]")
+    console.print(
+        "[dim]Import audio plus tard: create_audio_track + create_audio_clip avec un fichier WAV.[/dim]"
+    )
 
 
 @app.command("repl")
 def repl_command(
+    mode: str | None = typer.Option(None, "--mode", help="Agent mode: auto, compose, mix, lyrics"),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Enable debug logging"),
 ) -> None:
     """Interactive REPL for chatting with Ableton."""
     setup_logging(verbose=verbose)
     settings = Settings()
+    if mode:
+        settings = settings.model_copy(update={"chat_mode": mode})
     asyncio.run(_run_repl(settings))
 
 
