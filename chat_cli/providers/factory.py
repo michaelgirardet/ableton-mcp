@@ -13,6 +13,7 @@ def get_provider(settings: Settings) -> LLMProvider:
             base_url=settings.ollama_base_url,
             model=settings.ollama_model,
             timeout_seconds=settings.request_timeout_seconds,
+            temperature=settings.ollama_temperature,
         )
     raise ValueError(
         f"Unsupported LLM provider '{settings.llm_provider}'. "

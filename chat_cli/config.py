@@ -40,6 +40,12 @@ class Settings(BaseSettings):
     # Use "full" to expose every MCP tool.
     ollama_tool_set: str = Field(default="essential", alias="OLLAMA_TOOL_SET")
 
+    # Lower temperature improves tool-calling reliability with local models.
+    ollama_temperature: float = Field(default=0.0, alias="OLLAMA_TEMPERATURE")
+
+    # Agent mode: auto, compose, mix, or lyrics (influences recipes and planning).
+    chat_mode: str = Field(default="auto", alias="ABLETON_CHAT_MODE")
+
     @property
     def project_root(self) -> Path:
         """Repository root (parent of the chat_cli package)."""
